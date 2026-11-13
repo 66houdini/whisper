@@ -200,6 +200,15 @@ for the M7 comparison:
 On the one passage compared, turbo transcribed "conditions obtaining" where `whisper`
 produced "conditions of taining". That is an anecdote; WER is M7's job.
 
+## Decisions (owner, 2026-11-13)
+
+- **Approved:** chunking option (a), client-side pre-splitting in the CLI, with the
+  ingest API accepting a set of chunks plus a manifest. Starting chunk length 120 s,
+  as a config value, to be confirmed by a measured run early in M3.
+- **Approved:** `whisper-large-v3-turbo` as the default transcriber; `@cf/openai/whisper`
+  is kept for the M7 comparison.
+- Still open: items 3, 4 and 6 below.
+
 ## Open items for the owner
 
 1. **Approve chunking option (a)** and the ingest API change it implies.
