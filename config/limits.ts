@@ -1,0 +1,197 @@
+/**
+ * Cloudflare Free-plan limits, Neuron rates and model facts this project relies on.
+ *
+ * Every entry records where it was read and when. Nothing here is guessed:
+ * a value that could not be confirmed is marked "unverified" with a note,
+ * and a value that disagrees with the project spec is marked "conflict".
+ * Re-check against the source URL before relying on an old entry.
+ */
+
+export type FactStatus = "verified" | "unverified" | "conflict";
+
+export interface Fact<T extends number | string | boolean> {
+  value: T;
+  unit: string;
+  sourceUrl: string;
+  checkedOn: string;
+  status: FactStatus;
+  note?: string;
+}
+
+const CHECKED = "2026-11-13";
+const DOCS = "https://developers.cloudflare.com";
+
+const SRC = {
+  workers: `${DOCS}/workers/platform/limits/`,
+  aiPricing: `${DOCS}/workers-ai/platform/pricing/`,
+  aiLimits: `${DOCS}/workers-ai/platform/limits/`,
+  jsonMode: `${DOCS}/workers-ai/features/json-mode/`,
+  workflows: `${DOCS}/workflows/reference/limits/`,
+  queuesPricing: `${DOCS}/queues/platform/pricing/`,
+  queuesLimits: `${DOCS}/queues/platform/limits/`,
+  vectorizePricing: `${DOCS}/vectorize/platform/pricing/`,
+  vectorizeLimits: `${DOCS}/vectorize/platform/limits/`,
+  vectorizeInsert: `${DOCS}/vectorize/best-practices/insert-vectors/`,
+  doPricing: `${DOCS}/durable-objects/platform/pricing/`,
+  r2Pricing: `${DOCS}/r2/pricing/`,
+  r2Start: `${DOCS}/r2/get-started/`,
+  whisper: `${DOCS}/workers-ai/models/whisper/`,
+  whisperTurbo: `${DOCS}/workers-ai/models/whisper-large-v3-turbo/`,
+  bgeBase: `${DOCS}/workers-ai/models/bge-base-en-v1.5/`,
+  reranker: `${DOCS}/workers-ai/models/bge-reranker-base/`,
+  webCrypto: `${DOCS}/workers/runtime-apis/web-crypto/`,
+} as const;
+
+function ok<T extends number | string | boolean>(value: T, unit: string, sourceUrl: string, note?: string): Fact<T> {
+  return note === undefined
+    ? { value, unit, sourceUrl, checkedOn: CHECKED, status: "verified" }
+    : { value, unit, sourceUrl, checkedOn: CHECKED, status: "verified", note };
+}
+
+function flagged<T extends number | string | boolean>(
+  status: "unverified" | "conflict",
+  value: T,
+  unit: string,
+  sourceUrl: string,
+  note: string,
+): Fact<T> {
+  return { value, unit, sourceUrl, checkedOn: CHECKED, status, note };
+}
+
+export const MODELS = {
+  whisper: "@cf/openai/whisper",
+  whisperTurbo: "@cf/openai/whisper-large-v3-turbo",
+  llm: "@cf/meta/llama-3.1-8b-instruct-fp8-fast",
+  embed: "@cf/baai/bge-base-en-v1.5",
+  rerank: "@cf/baai/bge-reranker-base",
+} as const;
+
+export const LIMITS: Readonly<Record<string, Fact<number | string | boolean>>> = {
+  // Workers (Free)
+  "workers.cpuMsPerRequest": ok(10, "ms", SRC.workers, "Also 10 ms per Cron Trigger invocation."),
+  "workers.subrequestsPerInvocation": ok(50, "subrequests", SRC.workers),
+  "workers.requestsPerDay": ok(100_000, "requests/day", SRC.workers, "Resets at midnight UTC."),
+  "workers.memoryMb": ok(128, "MB per isolate", SRC.workers),
+  "workers.cronTriggersPerAccount": ok(5, "triggers", SRC.workers),
+  "workers.requestBodyMaxMb": ok(100, "MB", SRC.workers, "Set by the zone's Cloudflare plan (Free), not the Workers plan."),
+
+  // Workers AI
+  "workersAi.neuronsPerDay": ok(10_000, "neurons/day", SRC.aiPricing, "Shared across all models."),
+  "workersAi.resetUtc": ok("00:00", "UTC time of day", SRC.aiPricing),
+  "workersAi.asrRequestsPerMinute": ok(720, "requests/min", SRC.aiLimits),
+  "workersAi.embeddingRequestsPerMinute": ok(3000, "requests/min", SRC.aiLimits),
+  "workersAi.textGenRequestsPerMinute": ok(300, "requests/min", SRC.aiLimits),
+
+  // Neuron rates
+  "neurons.whisperPerAudioMinute": ok(41.14, "neurons/audio-minute", SRC.aiPricing),
+  "neurons.whisperTurboPerAudioMinute": ok(46.63, "neurons/audio-minute", SRC.aiPricing),
+  "neurons.llmInputPerMTokens": ok(4119, "neurons/M input tokens", SRC.aiPricing),
+  "neurons.llmOutputPerMTokens": ok(34_868, "neurons/M output tokens", SRC.aiPricing),
+  "neurons.embedPerMTokens": ok(6058, "neurons/M input tokens", SRC.aiPricing),
+  "neurons.rerankPerMTokens": ok(283, "neurons/M input tokens", SRC.aiPricing),
+
+  // Models
+  "whisper.inputFormat": ok(
+    "binary | { audio: number[] }",
+    "request shape",
+    SRC.whisper,
+    "Object form is an array of uint8 values. Output: text, word_count, words[{word,start,end}], vtt.",
+  ),
+  "whisper.maxRequestBytes": flagged(
+    "unverified",
+    0,
+    "bytes",
+    SRC.whisper,
+    "No size or duration limit is documented. Measured by the M0 spike; see docs/spike.md.",
+  ),
+  "whisperTurbo.inputFormat": ok(
+    "{ audio: base64 string | { body, contentType } }",
+    "request shape",
+    SRC.whisperTurbo,
+    "Output: transcription_info{language,duration,...}, text, word_count, segments[{start,end,text,words[]}], vtt.",
+  ),
+  "whisperTurbo.maxRequestBytes": flagged(
+    "unverified",
+    0,
+    "bytes",
+    SRC.whisperTurbo,
+    "No size or duration limit is documented. Measured by the M0 spike; see docs/spike.md.",
+  ),
+  "llm.modelIdExists": flagged(
+    "unverified",
+    true,
+    "boolean",
+    SRC.aiPricing,
+    "The fp8-fast ID is on the pricing page, but its model page returned 404 on the check date. Probed by the M0 spike.",
+  ),
+  "llm.jsonModeSupported": flagged(
+    "unverified",
+    false,
+    "boolean",
+    SRC.jsonMode,
+    "The JSON Mode supported list names llama-3.1-8b-instruct but not the fp8-fast variant. Probed by the M0 spike; plan on defensive parsing.",
+  ),
+  "embed.dimensions": ok(768, "dimensions", SRC.bgeBase),
+  "embed.maxInputTokens": ok(512, "tokens", SRC.bgeBase),
+  "embed.inputFormat": ok("{ text: string | string[] }", "request shape", SRC.bgeBase, "Default pooling is mean; cls is not compatible with mean."),
+  "rerank.inputFormat": ok("{ query, contexts: [{ text }], top_k? }", "request shape", SRC.reranker),
+
+  // Workflows (Free)
+  "workflows.stepsPerInstance": ok(
+    1024,
+    "steps",
+    SRC.workflows,
+    "step.sleep does not count. No '3,000 steps/day' limit appears in the current docs.",
+  ),
+  "workflows.cpuMsPerStep": ok(10, "ms", SRC.workflows),
+  "workflows.wallTimePerStep": ok("unlimited", "duration", SRC.workflows),
+  "workflows.stepResultMaxBytes": ok(1_048_576, "bytes", SRC.workflows, "Non-stream step.do() results."),
+  "workflows.eventPayloadMaxBytes": ok(1_048_576, "bytes", SRC.workflows),
+  "workflows.stateMaxMbPerInstance": ok(100, "MB", SRC.workflows),
+  "workflows.retentionDays": ok(3, "days", SRC.workflows, "Fixed on Free."),
+  "workflows.concurrentInstances": ok(100, "instances per account", SRC.workflows),
+  "workflows.executionsPerDay": ok(100_000, "executions/day", SRC.workflows, "Shared with the Workers daily request limit."),
+  "workflows.subrequestsPerRequest": ok(50, "subrequests", SRC.workflows),
+
+  // Queues (Free)
+  "queues.opsPerDay": ok(10_000, "operations/day", SRC.queuesPricing),
+  "queues.opChunkKb": ok(64, "KB per operation", SRC.queuesPricing, "One op per 64 KB written, read or deleted; each retry is another read."),
+  "queues.retentionHours": ok(24, "hours", SRC.queuesPricing, "Not configurable on Free."),
+  "queues.messageMaxKb": ok(128, "KB", SRC.queuesLimits),
+  "queues.maxRetries": ok(100, "retries", SRC.queuesLimits),
+  "queues.maxDelayHours": ok(24, "hours", SRC.queuesLimits),
+
+  // Vectorize (Free)
+  "vectorize.availableOnFree": ok(true, "boolean", SRC.vectorizePricing),
+  "vectorize.storedDimensions": ok(5_000_000, "dimensions", SRC.vectorizePricing),
+  "vectorize.queriedDimensionsPerMonth": ok(30_000_000, "dimensions/month", SRC.vectorizePricing),
+  "vectorize.indexesPerAccount": ok(100, "indexes", SRC.vectorizeLimits),
+  "vectorize.maxDimensions": ok(1536, "dimensions", SRC.vectorizeLimits),
+  "vectorize.topKWithMetadata": ok(50, "results", SRC.vectorizeLimits),
+  "vectorize.metadataMaxKib": ok(10, "KiB per vector", SRC.vectorizeLimits),
+  "vectorize.idMaxBytes": ok(64, "bytes", SRC.vectorizeLimits),
+  "vectorize.upsertBatchBinding": ok(1000, "vectors", SRC.vectorizeLimits),
+  "vectorize.writesAreAsync": ok(true, "boolean", SRC.vectorizeInsert, "Insert keeps the first value for an id, upsert keeps the last."),
+
+  // Durable Objects (Free)
+  "durableObjects.availableOnFree": ok(true, "boolean", SRC.doPricing, "SQLite storage backend only."),
+  "durableObjects.requestsPerDay": ok(100_000, "requests/day", SRC.doPricing),
+  "durableObjects.rowsWrittenPerDay": ok(100_000, "rows/day", SRC.doPricing),
+  "durableObjects.rowsReadPerDay": ok(5_000_000, "rows/day", SRC.doPricing),
+  "durableObjects.storageGb": ok(5, "GB", SRC.doPricing),
+
+  // R2
+  "r2.freeStorageGb": ok(10, "GB-month/month", SRC.r2Pricing),
+  "r2.freeClassAOpsPerMonth": ok(1_000_000, "requests/month", SRC.r2Pricing),
+  "r2.freeClassBOpsPerMonth": ok(10_000_000, "requests/month", SRC.r2Pricing),
+  "r2.requiresSubscriptionCheckout": flagged(
+    "conflict",
+    true,
+    "boolean",
+    SRC.r2Start,
+    "Get-started says an R2 subscription via a checkout flow is required. Whether that needs a card on file is not stated; the owner must confirm in the dashboard.",
+  ),
+
+  // Runtime APIs
+  "runtime.digestStream": ok(true, "boolean", SRC.webCrypto, "crypto.DigestStream is a non-standard extension; SHA-256 supported."),
+};

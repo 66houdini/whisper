@@ -1,0 +1,7 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "whisper-rag",
+  "main": "src/worker.ts",
+  "compatibility_date": "2026-11-01"
+  // Bindings (AI, Vectorize, Queues, Workflows, Durable Objects, R2) are added by the milestone that needs them.
+}
