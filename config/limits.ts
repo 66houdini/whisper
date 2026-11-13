@@ -68,7 +68,12 @@ export const MODELS = {
 
 export const LIMITS: Readonly<Record<string, Fact<number | string | boolean>>> = {
   // Workers (Free)
-  "workers.cpuMsPerRequest": ok(10, "ms", SRC.workers, "Also 10 ms per Cron Trigger invocation."),
+  "workers.cpuMsPerRequest": ok(
+    10,
+    "ms",
+    SRC.workers,
+    "Also 10 ms per Cron Trigger invocation. Not enforced per invocation in the M0 spike (22-413 ms completed); budget to 10 ms anyway.",
+  ),
   "workers.subrequestsPerInvocation": ok(50, "subrequests", SRC.workers),
   "workers.requestsPerDay": ok(100_000, "requests/day", SRC.workers, "Resets at midnight UTC."),
   "workers.memoryMb": ok(128, "MB per isolate", SRC.workers),
@@ -142,7 +147,12 @@ export const LIMITS: Readonly<Record<string, Fact<number | string | boolean>>> =
     SRC.workflows,
     "step.sleep does not count. No '3,000 steps/day' limit appears in the current docs.",
   ),
-  "workflows.cpuMsPerStep": ok(10, "ms", SRC.workflows),
+  "workflows.cpuMsPerStep": ok(
+    10,
+    "ms",
+    SRC.workflows,
+    "Workflow run invocations at 13-89 ms CPU completed in the M0 spike; budget to 10 ms anyway. See docs/spike.md.",
+  ),
   "workflows.wallTimePerStep": ok("unlimited", "duration", SRC.workflows),
   "workflows.stepResultMaxBytes": ok(1_048_576, "bytes", SRC.workflows, "Non-stream step.do() results."),
   "workflows.eventPayloadMaxBytes": ok(1_048_576, "bytes", SRC.workflows),
