@@ -76,9 +76,14 @@ ledger, workflow) is a wrapper around these.
    an age credit. Once a job has waited longer than a threshold it becomes
    *blocking*: if it does not fit now, nothing ordered after it may start. At the
    next reset the pool is full and it runs.
-2. Aging alone. Rejected: an old large job reaches the front of the order but small
-   jobs can still be backfilled around it every day, so it can wait forever. This is
-   the case the property test must generate.
+2. Aging alone. Rejected, for a narrower reason than first written here. With an
+   unbounded age credit an old job does reach the front of the order, and if the
+   budget is whole at the reset it starts. It starves only when the budget is never
+   whole: small jobs backfilled around it keep holds running across each midnight.
+   `test/core/scheduler.property.test.ts` builds exactly that case (one 1 mN job
+   started each evening) and shows the target still waiting after 30 days with aging
+   alone, and starting on day 2 with the blocking rule. (Corrected during
+   implementation.)
 3. Strict head-of-line always. Rejected: that is FIFO-like blocking and throws away
    the benefit of shortest-job-first.
 
