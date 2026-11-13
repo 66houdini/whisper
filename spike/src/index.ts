@@ -48,6 +48,8 @@ interface RunResult extends RunParams {
   /** JSON of transcription_info. */
   transcriptionInfo?: string;
   vttSample?: string;
+  /** JSON of the response usage field, when the model returns one. */
+  usage?: string;
 }
 
 const CHUNK = 1024 * 1024;
@@ -144,6 +146,7 @@ async function runOnce(env: Env, p: RunParams): Promise<RunResult> {
   if (typeof r["word_count"] === "number") result.wordCount = r["word_count"];
   if (typeof r["vtt"] === "string") result.vttSample = r["vtt"].slice(0, 200);
   if (r["transcription_info"] !== undefined) result.transcriptionInfo = JSON.stringify(r["transcription_info"]);
+  if (r["usage"] !== undefined) result.usage = JSON.stringify(r["usage"]);
   if (words) {
     result.wordsLength = words.length;
     result.firstWords = JSON.stringify(words.slice(0, 5));
@@ -207,6 +210,14 @@ export default {
       if (body.via === "direct") return Response.json(await runOnce(env, body));
       const instance = await env.SPIKE_WF.create({ params: body });
       return Response.json({ id: instance.id });
+    }
+
+    // Zero-Neuron probe: load and encode only, so wrangler tail shows the CPU cost of each encoding.
+    if (req.method === "POST" && parts[0] === "encode" && parts[1] && parts[2]) {
+      const buf = await blobs(env).get(parts[1]);
+      if (buf === null) return Response.json({ error: "no audio" }, { status: 404 });
+      const size = parts[2] === "array" ? [...new Uint8Array(buf)].length : Buffer.from(buf).toString("base64").length;
+      return Response.json({ name: parts[1], encoding: parts[2], audioBytes: buf.byteLength, size });
     }
 
     if (req.method === "GET" && parts[0] === "result" && parts[1]) {

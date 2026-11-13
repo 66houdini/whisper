@@ -30,3 +30,4 @@ Every request needs the `x-spike-token` header, because the Worker spends Neuron
 | `POST /run` | `{ name, model: "whisper"\|"turbo", encoding: "array"\|"binary"\|"base64", via: "workflow"\|"direct" }` |
 | `GET /result/:id` | Workflow instance status and output |
 | `POST /probe-llm` | one tiny completion on the Llama ID, with and without JSON mode |
+| `POST /encode/:name/:encoding` | load and encode only (no model call), to read CPU cost from `wrangler tail` |
