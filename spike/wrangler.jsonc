@@ -1,0 +1,15 @@
+{
+  // THROWAWAY M0 feasibility spike. Delete the deployed Worker when M0 is signed off.
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  "name": "whisper-rag-spike",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "ai": { "binding": "AI" },
+  "workflows": [{ "name": "whisper-rag-spike-wf", "binding": "SPIKE_WF", "class_name": "SpikeWorkflow" }],
+  "durable_objects": { "bindings": [{ "name": "BLOBS", "class_name": "BlobStore" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["BlobStore"] }],
+  "observability": { "enabled": true }
+  // R2 is deliberately not bound: it needs a subscription checkout the owner has not confirmed.
+  // SPIKE_TOKEN is a secret set with `wrangler secret put`.
+}
