@@ -52,6 +52,10 @@ export interface Metrics {
   manualRetries: number;
   /** Most Neurons the provider billed in one UTC day. */
   neuronsMaxDay: number;
+  /** UTC days on which ingestion spent more than its pool, i.e. ate into the 2,000 N kept for /ask. */
+  daysIntoQueryReserve: number;
+  /** Most Neurons one tenant was billed in a single UTC day (the key quota allows 3,850). */
+  maxTenantNeuronsInDay: number;
   /** Jobs that had to pause part-way because budget ran out (the failure mode admission control prevents). */
   midJobBudgetPauses: number;
   providerRefusals: number;
@@ -382,6 +386,8 @@ export async function runSim(o: RunOptions): Promise<{ metrics: Metrics; violati
   if (checked) {
     const pool = poolBudgetMn(DEFAULT_LEDGER_CONFIG, "ingest");
     for (const [day, mn] of provider.meterMn) if (mn > pool) violate("ingest-spend-within-pool", `${day}: ${mn} mN billed against a ${pool} mN pool`);
+    const keyMax = provider.maxKeyBilledInDay((id) => known.get(id)?.apiKey ?? "?");
+    if (keyMax > DEFAULT_LEDGER_CONFIG.keyQuotaMn) violate("tenant-within-key-quota", `one tenant billed ${keyMax} mN in a day against a ${DEFAULT_LEDGER_CONFIG.keyQuotaMn} mN quota`);
   }
 
   // --- metrics ---
@@ -401,6 +407,8 @@ export async function runSim(o: RunOptions): Promise<{ metrics: Metrics; violati
     neuronsBilled: meterTotal / 1000,
     manualRetries,
     neuronsMaxDay: Math.max(0, ...provider.meterMn.values()) / 1000,
+    daysIntoQueryReserve: [...provider.meterMn.values()].filter((mn) => mn > poolBudgetMn(DEFAULT_LEDGER_CONFIG, "ingest")).length,
+    maxTenantNeuronsInDay: provider.maxKeyBilledInDay((id) => known.get(id)?.apiKey ?? "?") / 1000,
     midJobBudgetPauses: pauses,
     providerRefusals: provider.refusals,
     queueOpsMaxDay,

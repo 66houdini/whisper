@@ -85,6 +85,9 @@ async function compare(): Promise<number> {
     ["Jobs paused part-way for budget", (m) => m.midJobBudgetPauses],
     ["Model calls refused by the provider", (m) => m.providerRefusals],
     ["Neurons billed", (m) => m.neuronsBilled],
+    ["Neurons billed on the busiest day (ingestion pool is 7,700)", (m) => m.neuronsMaxDay],
+    ["Days on which ingestion ate into the query reserve", (m) => m.daysIntoQueryReserve],
+    ["Most Neurons one tenant was billed in a day (key quota is 3,850)", (m) => m.maxTenantNeuronsInDay],
     ["Ledger over provider meter (Neurons)", (m) => m.ledgerOverMeterNeurons],
     ["Queue operations, busiest day", (m) => m.queueOpsMaxDay],
   ];

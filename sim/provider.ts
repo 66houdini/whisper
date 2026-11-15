@@ -30,6 +30,7 @@ export function syntheticEmbedding(text: string): number[] {
 export class MockProvider implements ModelClient {
   readonly meterMn = new Map<string, number>();
   readonly billedByJob = new Map<string, number>();
+  private readonly billedByDayJob = new Map<string, Map<string, number>>();
   readonly callsByJob = new Map<string, number>();
   refusals = 0;
   /** Called before every model call; the simulator checks admission here. */
@@ -56,8 +57,22 @@ export class MockProvider implements ModelClient {
     }
     this.meterMn.set(day, used + costOfCall);
     this.billedByJob.set(jobId, (this.billedByJob.get(jobId) ?? 0) + costOfCall);
+    const dj = this.billedByDayJob.get(day) ?? new Map<string, number>();
+    dj.set(jobId, (dj.get(jobId) ?? 0) + costOfCall);
+    this.billedByDayJob.set(day, dj);
     if (this.faults.roll("modelLostResponse")) throw new ModelError("transient", "unknown", "connection reset after request was sent");
     return result();
+  }
+
+  /** The most milli-Neurons one tenant was billed in any one UTC day. */
+  maxKeyBilledInDay(keyOf: (jobId: string) => string): number {
+    let best = 0;
+    for (const byJob of this.billedByDayJob.values()) {
+      const byKey = new Map<string, number>();
+      for (const [job, mn] of byJob) byKey.set(keyOf(job), (byKey.get(keyOf(job)) ?? 0) + mn);
+      best = Math.max(best, ...byKey.values());
+    }
+    return best;
   }
 
   async transcribe(req: { jobId: string; audioKey: string; chunk: AudioChunk }): Promise<{ words: Word[]; neurons: number }> {
