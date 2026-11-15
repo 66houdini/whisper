@@ -1,0 +1,56 @@
+import { describe, expect, it } from "vitest";
+import { NO_FAULTS } from "../../sim/faults";
+import { DEFAULT_RUN, runSim, type PlantedBug } from "../../sim/run";
+
+describe("runSim", () => {
+  it("seed 1 without faults: no violations, and every distinct upload ends ready", async () => {
+    const r = await runSim({ ...DEFAULT_RUN, seed: 1, faults: NO_FAULTS });
+    expect(r.violations).toEqual([]);
+    expect(r.metrics.jobsReady).toBe(r.metrics.jobs);
+    expect(r.metrics.workflowRestarts).toBe(0);
+  });
+
+  it("seeds 1-8 with default faults: no violations under SJF-aging or FIFO", async () => {
+    for (let seed = 1; seed <= 8; seed++) {
+      for (const policy of ["sjf-aging", "fifo"] as const) {
+        const r = await runSim({ ...DEFAULT_RUN, seed, policy });
+        expect(r.violations, `seed ${seed} ${policy}`).toEqual([]);
+        expect(r.metrics.providerRefusals).toBe(0);
+        expect(r.metrics.ledgerOverMeterNeurons).toBeGreaterThanOrEqual(0);
+      }
+    }
+  });
+
+  it("is deterministic: the same seed gives identical metrics and trace", async () => {
+    const a = await runSim({ ...DEFAULT_RUN, seed: 7, trace: true });
+    const b = await runSim({ ...DEFAULT_RUN, seed: 7, trace: true });
+    expect(b.metrics).toEqual(a.metrics);
+    expect(b.trace).toEqual(a.trace);
+    const c = await runSim({ ...DEFAULT_RUN, seed: 8 });
+    expect(c.metrics).not.toEqual(a.metrics);
+  });
+
+  it("the naive baseline runs out of budget part-way through jobs", async () => {
+    let paused = 0;
+    for (let seed = 1; seed <= 4; seed++) paused += (await runSim({ ...DEFAULT_RUN, seed, policy: "naive" })).metrics.midJobBudgetPauses;
+    expect(paused).toBeGreaterThan(0);
+  });
+});
+
+describe("planted bugs are caught", () => {
+  const cases: [PlantedBug, string[]][] = [
+    ["unstable-vector-ids", ["exactly-once-vectors", "no-orphan-vectors"]],
+    ["reused-attempt-ids", ["ledger-not-below-meter"]],
+    ["ledger-bypassed", ["admitted-before-spend", "no-provider-refusals"]],
+    ["verify-lies", ["ready-implies-readable"]],
+  ];
+  for (const [bug, invariants] of cases) {
+    it(`${bug} is found within 50 seeds`, async () => {
+      for (let seed = 1; seed <= 50; seed++) {
+        const r = await runSim({ ...DEFAULT_RUN, seed, plantBug: bug });
+        if (r.violations.some((v) => invariants.includes(v.invariant))) return;
+      }
+      throw new Error(`${bug} not detected in 50 seeds`);
+    });
+  }
+});

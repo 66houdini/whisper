@@ -94,4 +94,11 @@ export class LocalLedger implements Ledger {
     this.now();
     return structuredClone(this.state);
   }
+
+  /** Cheap synchronous views for the simulator's invariants (not part of the Ledger port). */
+  peek(): { day: string; committedMn: number; reservation: (id: string) => Readonly<LedgerState["reservations"][string]> | undefined } {
+    this.now();
+    const s = this.state;
+    return { day: s.day, committedMn: s.committedMn.ingest + s.committedMn.query, reservation: (id) => s.reservations[id] };
+  }
 }

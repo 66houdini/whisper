@@ -17,3 +17,5 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
       - run: pnpm test
+      # A quick fuzz on every push (about 2 minutes); the nightly workflow runs 2,000 seeds.
+      - run: pnpm sim:fuzz --seeds 50

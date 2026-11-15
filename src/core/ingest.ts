@@ -289,8 +289,11 @@ export async function runIngest(jobId: string, step: StepRunner, deps: IngestDep
     const records = async (from: number, to: number): Promise<VectorRecord[]> => {
       const chunks = await mustRead(objects, OBJECT_KEYS.chunks(job.id), isChunks);
       const out: VectorRecord[] = [];
+      const batches = new Map<number, number[][]>();
       for (let i = from; i < Math.min(to, chunks.length); i++) {
-        const batch = await mustRead(objects, OBJECT_KEYS.embeddings(job.id, Math.floor(i / config.embedBatch)), isVectors);
+        const b = Math.floor(i / config.embedBatch);
+        let batch = batches.get(b);
+        if (!batch) batches.set(b, (batch = await mustRead(objects, OBJECT_KEYS.embeddings(job.id, b), isVectors)));
         const c = chunks[i]!;
         out.push({
           id: vectorIdFor(job.contentHash, CHUNKER_VERSION, i),
