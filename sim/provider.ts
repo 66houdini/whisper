@@ -22,6 +22,11 @@ export function syntheticWords(chunk: AudioChunk): Word[] {
   return out;
 }
 
+/** The mock embedding of a text: a pure function of the text, so the simulator can check each vector matches its chunk. */
+export function syntheticEmbedding(text: string): number[] {
+  return [text.length, text.charCodeAt(0) || 0, text.charCodeAt(text.length - 1) || 0, 1];
+}
+
 export class MockProvider implements ModelClient {
   readonly meterMn = new Map<string, number>();
   readonly billedByJob = new Map<string, number>();
@@ -78,7 +83,7 @@ export class MockProvider implements ModelClient {
     const inputTokens = Math.ceil(req.texts.join("").length / 4);
     const cost = costMn(this.opts.pricing, this.opts.models.embed, { kind: "tokens", inputTokens, outputTokens: 0 });
     return this.bill(req.jobId, this.rng.int(200, 2_000), cost, () => ({
-      vectors: req.texts.map((t) => [t.length, t.charCodeAt(0) || 0, 1]),
+      vectors: req.texts.map(syntheticEmbedding),
       inputTokens,
     }));
   }

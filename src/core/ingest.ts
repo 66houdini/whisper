@@ -6,6 +6,9 @@
  * deterministic key and reused if present; vectors are written under deterministic ids; and every
  * model call is a ledger attempt with an id that is new per execution, so the budget records each
  * time a call may have been billed. Spend is not idempotent and the ledger never pretends it is.
+ *
+ * An instance belongs to one run of a job. The run number is a parameter of the instance, never
+ * re-read from the job store, so a replayed old instance cannot act on a newer run's reservation.
  */
 import { assembleWords, chunkTranscript, type RetrievalChunk, type Word } from "./chunking";
 import { nextUtcResetMs, type Clock } from "./clock";
@@ -13,6 +16,7 @@ import { CHUNKER_VERSION, attemptIdFor, vectorIdFor } from "./ids";
 import { transition, type Job } from "./job-state";
 import { DEFAULT_PRICING, costMn, toMilliNeurons, type PricingTable } from "./pricing";
 import {
+  FatalError,
   ModelError,
   RetryableError,
   StepFailedError,
@@ -62,8 +66,6 @@ export interface IngestDeps {
 
 export type IngestOutcome =
   | { kind: "ready"; vectorCount: number }
-  | { kind: "deferred"; eligibleAfterMs: number }
-  | { kind: "rejected" }
   | { kind: "failed"; step: string; error: string }
   | { kind: "skipped"; state: Job["state"] };
 
@@ -71,13 +73,21 @@ export function reservationIdFor(job: Pick<Job, "id" | "runNo">): string {
   return `${job.id}:run${job.runNo}`;
 }
 
-export const OBJECT_KEYS = {
-  segment: (jobId: string, i: number) => `seg/${jobId}/${i}`,
-  words: (jobId: string) => `words/${jobId}`,
-  meta: (jobId: string) => `meta/${jobId}`,
-  chunks: (jobId: string) => `chunks/${jobId}`,
-  embeddings: (jobId: string, batch: number) => `emb/${jobId}/${batch}`,
-};
+/**
+ * Stored outputs, keyed by everything that determines them, so a change of model, chunker version or
+ * batch size never reuses an output produced under the old settings.
+ */
+export function objectKeys(config: IngestConfig) {
+  const m = (s: string) => s.replace(/[^A-Za-z0-9.-]+/g, "_");
+  const t = m(config.models.transcribe);
+  return {
+    segment: (jobId: string, i: number) => `seg/${t}/${jobId}/${i}`,
+    words: (jobId: string) => `words/${t}/${jobId}`,
+    meta: (jobId: string) => `meta/${t}/${m(config.models.llm)}/${jobId}`,
+    chunks: (jobId: string) => `chunks/${t}/${CHUNKER_VERSION}/${jobId}`,
+    embeddings: (jobId: string, batch: number) => `emb/${t}/${CHUNKER_VERSION}/${m(config.models.embed)}/b${config.embedBatch}/${jobId}/${batch}`,
+  };
+}
 
 const CLEAN_SYSTEM =
   'You summarise transcripts of spoken audio. Reply with one JSON object and nothing else: {"title": string, "summary": string}. The summary is at most 120 words.';
@@ -124,7 +134,7 @@ async function readJson<T>(objects: ObjectStore, key: string, valid: (v: unknown
 
 async function mustRead<T>(objects: ObjectStore, key: string, valid: (v: unknown) => v is T): Promise<T> {
   const v = await readJson(objects, key, valid);
-  if (v === null) throw new Error(`missing or unreadable stored output ${key}`);
+  if (v === null) throw new FatalError(`missing or unreadable stored output ${key}`);
   return v;
 }
 
@@ -153,13 +163,13 @@ async function modelStep<T>(step: StepRunner, name: string, cfg: IngestConfig, b
 async function charged<T>(
   deps: IngestDeps,
   job: Job,
+  reservationId: string,
   stepName: string,
   model: string,
   estimateMn: number,
   call: () => Promise<{ value: T; actualMn: number }>,
 ): Promise<StepResult<T>> {
   const { ledger, jobs, clock } = deps;
-  const reservationId = reservationIdFor(job);
   const attemptNo = await jobs.nextAttemptNo(job.id, stepName);
   const attemptId = attemptIdFor(job.id, stepName, attemptNo);
   const begin = { attemptId, reservationId, model, step: stepName, attemptNo, estimateMn };
@@ -169,7 +179,7 @@ async function charged<T>(
     if (!e.ok) return { done: false, waitUntilMs: nextUtcResetMs(clock.nowMs()) };
     b = await ledger.beginAttempt(begin);
   }
-  if (!b.ok) throw new Error(`ledger refused attempt ${attemptId}: ${b.reason}`);
+  if (!b.ok) throw new FatalError(`ledger refused attempt ${attemptId}: ${b.reason}`);
   try {
     const r = await call();
     await ledger.commitAttempt({ attemptId, actualMn: r.actualMn });
@@ -178,54 +188,62 @@ async function charged<T>(
     if (!(e instanceof ModelError)) throw e;
     if (e.billed === "no") await ledger.commitAttempt({ attemptId, actualMn: 0 });
     if (e.kind === "budget_exhausted") return { done: false, waitUntilMs: nextUtcResetMs(clock.nowMs()) };
-    if (e.kind === "invalid_input") throw new Error(`model rejected input: ${e.message}`);
+    if (e.kind === "invalid_input") throw new FatalError(`model rejected input: ${e.message}`);
     throw new RetryableError(`model call failed (${e.billed === "unknown" ? "may have been billed" : "not billed"}): ${e.message}`);
   }
 }
 
-/** Upper bound on tokens for a text: generous, so a presumed-spent attempt never under-counts. */
-const tokenBound = (chars: number) => Math.ceil(chars / 3);
+const utf8 = new TextEncoder();
+/**
+ * Upper bound on tokens for a text: its UTF-8 length plus room for a chat template or [CLS]/[SEP].
+ * Byte-level BPE (Llama 3) and WordPiece (BGE) never produce more tokens than bytes, so a
+ * presumed-spent attempt never under-counts, for any language. Not tied to the mock's tokenizer.
+ */
+const tokenBound = (text: string, overhead: number) => utf8.encode(text).length + overhead;
 
 // ---------- the pipeline ----------
 
-export async function runIngest(jobId: string, step: StepRunner, deps: IngestDeps): Promise<IngestOutcome> {
+export async function runIngest(jobId: string, runNo: number, step: StepRunner, deps: IngestDeps): Promise<IngestOutcome> {
   const { jobs, objects, vectors, ledger, models, clock, config } = deps;
+  const keys = objectKeys(config);
+  const reservationId = reservationIdFor({ id: jobId, runNo });
   const load = async (): Promise<Job> => {
     const j = await jobs.get(jobId);
-    if (!j) throw new Error(`unknown job ${jobId}`);
+    if (!j) throw new FatalError(`unknown job ${jobId}`);
     return j;
   };
+  /** Moves the job only if it is still this run and still running: a stale instance changes nothing. */
+  const settle = async (to: "ready" | "failed", failure?: { step: string; error: string }) => {
+    const j = await load();
+    if (j.runNo !== runNo || j.state !== "running") return;
+    const t = transition(j, to, failure ? { nowMs: clock.nowMs(), failure } : { nowMs: clock.nowMs() });
+    if (t.ok) await jobs.putIf(t.job, { state: "running", runNo });
+  };
 
+  const plan = await step.do("plan", async (): Promise<{ go: true } | { go: false; state: Job["state"] }> => {
+    const job = await load();
+    if (job.runNo !== runNo || job.state !== "running") return { go: false, state: job.state };
+    // Admission reserved before starting this instance, so this is a replay. "released" means this
+    // run already finished once: its outputs are all stored and no model call will be needed.
+    const r = await ledger.reserve({ id: reservationId, pool: "ingest", apiKey: job.apiKey, amountMn: job.estimateMn });
+    if (!r.ok && r.reason !== "released") throw new FatalError(`run ${runNo} was started without its reservation: ${r.reason}`);
+    return { go: true };
+  });
+  if (!plan.go) return { kind: "skipped", state: plan.state };
+
+  let chunkCount = 0;
   try {
-    const plan = await step.do("plan", async (): Promise<{ kind: "go" } | IngestOutcome> => {
-      const job = await load();
-      if (job.state !== "running") return { kind: "skipped", state: job.state };
-      const r = await ledger.reserve({ id: reservationIdFor(job), pool: "ingest", apiKey: job.apiKey, amountMn: job.estimateMn });
-      // "released": this run already finished once; every output is stored, so no model call is needed.
-      if (r.ok || r.reason === "released") return { kind: "go" };
-      if (r.reason === "exceeds_daily_budget") {
-        const t = transition(job, "failed", { nowMs: clock.nowMs(), failure: { step: "plan", error: "estimate exceeds a whole day's budget" } });
-        if (t.ok) await jobs.put(t.job);
-        return { kind: "rejected" };
-      }
-      const eligibleAfterMs = nextUtcResetMs(clock.nowMs());
-      const t = transition(job, "deferred", { nowMs: clock.nowMs(), eligibleAfterMs });
-      if (t.ok) await jobs.put(t.job);
-      return { kind: "deferred", eligibleAfterMs };
-    });
-    if (plan.kind !== "go") return plan;
-
     const job = await load();
     const { pricing } = config;
 
     for (const chunk of job.manifest.chunks) {
       const name = `transcribe:${chunk.index}`;
       await modelStep(step, name, config, async () => {
-        const key = OBJECT_KEYS.segment(job.id, chunk.index);
+        const key = keys.segment(job.id, chunk.index);
         const stored = await readJson(objects, key, isWords);
         if (stored) return { done: true, value: stored.length };
         const estimate = costMn(pricing, config.models.transcribe, { kind: "audio", seconds: chunk.durationSec });
-        return charged(deps, job, name, config.models.transcribe, estimate, async () => {
+        return charged(deps, job, reservationId, name, config.models.transcribe, estimate, async () => {
           const r = await models.transcribe({ jobId: job.id, audioKey: `audio/${job.contentHash}/${chunk.index}`, chunk });
           const abs = r.words.map((w) => ({ word: w.word, start: w.start + chunk.startSec, end: w.end + chunk.startSec }));
           await objects.put(key, JSON.stringify(abs));
@@ -235,36 +253,36 @@ export async function runIngest(jobId: string, step: StepRunner, deps: IngestDep
     }
 
     await step.do("assemble", async () => {
-      const stored = await readJson(objects, OBJECT_KEYS.words(job.id), isWords);
+      const stored = await readJson(objects, keys.words(job.id), isWords);
       if (stored) return stored.length;
       const perChunk = [];
-      for (const c of job.manifest.chunks) perChunk.push(await mustRead(objects, OBJECT_KEYS.segment(job.id, c.index), isWords));
+      for (const c of job.manifest.chunks) perChunk.push(await mustRead(objects, keys.segment(job.id, c.index), isWords));
       const words = assembleWords(job.manifest, perChunk);
-      await objects.put(OBJECT_KEYS.words(job.id), JSON.stringify(words));
+      await objects.put(keys.words(job.id), JSON.stringify(words));
       return words.length;
     });
 
     await modelStep(step, "clean", config, async () => {
-      if (await readJson(objects, OBJECT_KEYS.meta(job.id), isMeta)) return { done: true, value: null };
-      const words = await mustRead(objects, OBJECT_KEYS.words(job.id), isWords);
+      if (await readJson(objects, keys.meta(job.id), isMeta)) return { done: true, value: null };
+      const words = await mustRead(objects, keys.words(job.id), isWords);
       const text = words.map((w) => w.word).join(" ").slice(0, config.cleanInputCharCap);
       const estimate = costMn(pricing, config.models.llm, {
         kind: "tokens",
-        inputTokens: tokenBound(CLEAN_SYSTEM.length + text.length),
+        inputTokens: tokenBound(CLEAN_SYSTEM + text, 64),
         outputTokens: config.cleanMaxTokens,
       });
-      return charged(deps, job, "clean", config.models.llm, estimate, async () => {
+      return charged(deps, job, reservationId, "clean", config.models.llm, estimate, async () => {
         const r = await models.complete({ jobId: job.id, system: CLEAN_SYSTEM, user: text, maxTokens: config.cleanMaxTokens });
-        await objects.put(OBJECT_KEYS.meta(job.id), JSON.stringify(parseCleanOutput(r.text, text)));
+        await objects.put(keys.meta(job.id), JSON.stringify(parseCleanOutput(r.text, text)));
         return { value: null, actualMn: toMilliNeurons(r.neurons) };
       });
     });
 
-    const chunkCount = await step.do("chunk", async () => {
-      const stored = await readJson(objects, OBJECT_KEYS.chunks(job.id), isChunks);
+    chunkCount = await step.do("chunk", async () => {
+      const stored = await readJson(objects, keys.chunks(job.id), isChunks);
       if (stored) return stored.length;
-      const chunks = chunkTranscript(await mustRead(objects, OBJECT_KEYS.words(job.id), isWords));
-      await objects.put(OBJECT_KEYS.chunks(job.id), JSON.stringify(chunks));
+      const chunks = chunkTranscript(await mustRead(objects, keys.words(job.id), isWords));
+      await objects.put(keys.chunks(job.id), JSON.stringify(chunks));
       return chunks.length;
     });
 
@@ -272,12 +290,12 @@ export async function runIngest(jobId: string, step: StepRunner, deps: IngestDep
     for (let b = 0; b < embedBatches; b++) {
       const name = `embed:${b}`;
       await modelStep(step, name, config, async () => {
-        const key = OBJECT_KEYS.embeddings(job.id, b);
+        const key = keys.embeddings(job.id, b);
         if (await readJson(objects, key, isVectors)) return { done: true, value: null };
-        const chunks = await mustRead(objects, OBJECT_KEYS.chunks(job.id), isChunks);
+        const chunks = await mustRead(objects, keys.chunks(job.id), isChunks);
         const texts = chunks.slice(b * config.embedBatch, (b + 1) * config.embedBatch).map((c) => c.text);
-        const estimate = costMn(pricing, config.models.embed, { kind: "tokens", inputTokens: tokenBound(texts.join("").length), outputTokens: 0 });
-        return charged(deps, job, name, config.models.embed, estimate, async () => {
+        const estimate = costMn(pricing, config.models.embed, { kind: "tokens", inputTokens: texts.reduce((n, t) => n + tokenBound(t, 2), 0), outputTokens: 0 });
+        return charged(deps, job, reservationId, name, config.models.embed, estimate, async () => {
           const r = await models.embed({ jobId: job.id, texts });
           if (r.vectors.length !== texts.length) throw new ModelError("transient", "unknown", `expected ${texts.length} vectors, got ${r.vectors.length}`);
           await objects.put(key, JSON.stringify(r.vectors));
@@ -287,17 +305,19 @@ export async function runIngest(jobId: string, step: StepRunner, deps: IngestDep
     }
 
     const records = async (from: number, to: number): Promise<VectorRecord[]> => {
-      const chunks = await mustRead(objects, OBJECT_KEYS.chunks(job.id), isChunks);
+      const chunks = await mustRead(objects, keys.chunks(job.id), isChunks);
       const out: VectorRecord[] = [];
       const batches = new Map<number, number[][]>();
       for (let i = from; i < Math.min(to, chunks.length); i++) {
         const b = Math.floor(i / config.embedBatch);
         let batch = batches.get(b);
-        if (!batch) batches.set(b, (batch = await mustRead(objects, OBJECT_KEYS.embeddings(job.id, b), isVectors)));
+        if (!batch) batches.set(b, (batch = await mustRead(objects, keys.embeddings(job.id, b), isVectors)));
+        const values = batch[i - b * config.embedBatch];
+        if (!values) throw new FatalError(`no embedding stored for chunk ${i}`);
         const c = chunks[i]!;
         out.push({
           id: vectorIdFor(job.contentHash, CHUNKER_VERSION, i),
-          values: batch[i % config.embedBatch]!,
+          values,
           metadata: { jobId: job.id, chunkIndex: i, startSec: c.startSec, endSec: c.endSec, text: c.text },
         });
       }
@@ -323,37 +343,37 @@ export async function runIngest(jobId: string, step: StepRunner, deps: IngestDep
     }
 
     await step.do("finalize", async () => {
-      const j = await load();
-      if (j.state === "running") {
-        const t = transition(j, "ready", { nowMs: clock.nowMs() });
-        if (t.ok) await jobs.put(t.job);
-      }
+      await settle("ready");
       return null;
     });
-    await releaseStep(step, deps, job);
-    return { kind: "ready", vectorCount: chunkCount };
   } catch (e) {
     if (!(e instanceof StepFailedError)) throw e;
     const failure = { step: e.step, error: e.message };
     await step.do("fail", async () => {
-      const j = await load();
-      const t = transition(j, "failed", { nowMs: clock.nowMs(), failure });
-      if (t.ok) await jobs.put(t.job);
+      await settle("failed", failure);
       return null;
     });
-    await releaseStep(step, deps, await load());
+    await releaseQuietly(step, deps, reservationId);
     return { kind: "failed", ...failure };
   }
+  // The job is ready whatever happens next; a release that cannot finish is left to the sweep.
+  await releaseQuietly(step, deps, reservationId);
+  return { kind: "ready", vectorCount: chunkCount };
 }
 
-/** Returns the unspent hold. Waits (by retrying) for lost attempts to be presumed spent first. */
-async function releaseStep(step: StepRunner, deps: IngestDeps, job: Job): Promise<void> {
-  await step.do("release", async () => {
-    const r = await deps.ledger.release({ id: reservationIdFor(job) });
-    if (!r.ok && r.reason === "open_attempts") {
-      await deps.ledger.expireAttempts();
-      throw new RetryableError("attempts still open; waiting for the attempt timeout");
-    }
-    return null;
-  });
+/** Returns the unspent hold, waiting (by retrying) for lost attempts to be presumed spent first. */
+async function releaseQuietly(step: StepRunner, deps: IngestDeps, reservationId: string): Promise<void> {
+  try {
+    await step.do("release", async () => {
+      const r = await deps.ledger.release({ id: reservationId });
+      if (!r.ok && r.reason === "open_attempts") {
+        await deps.ledger.expireAttempts();
+        throw new RetryableError("attempts still open; waiting for the attempt timeout");
+      }
+      return null;
+    });
+  } catch (e) {
+    if (!(e instanceof StepFailedError)) throw e;
+    // The periodic sweep (admission.onSweep) releases holds left on finished jobs.
+  }
 }

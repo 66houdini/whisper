@@ -16,12 +16,17 @@ export interface FaultRates {
   modelLostResponse: number;
   /** A vector write becomes readable after a delay, uniform in [0, max]. */
   vectorVisibilityMaxMs: number;
-  /** A vector write never becomes readable. */
+  /** The first write of a vector never becomes readable (a later write of the same id does). */
   vectorNeverVisible: number;
+  /** A queue consumer or cron pass dies before one of its writes (a reserve, a job write, a start). */
+  consumerCrash: number;
+  /** A crashed instance takes hours, not a minute, to come back: long enough for a user to retry the job meanwhile. */
+  slowRestart: number;
+  slowRestartMaxMs: number;
 }
 
-export type FaultKind = "queueDuplicate" | "crashBeforeCheckpoint" | "crashAfterCheckpoint" | "modelTransient" | "modelLostResponse" | "vectorNeverVisible";
-export type DelayKind = "queueDelayMaxMs" | "vectorVisibilityMaxMs";
+export type FaultKind = "queueDuplicate" | "crashBeforeCheckpoint" | "crashAfterCheckpoint" | "modelTransient" | "modelLostResponse" | "vectorNeverVisible" | "consumerCrash" | "slowRestart";
+export type DelayKind = "queueDelayMaxMs" | "vectorVisibilityMaxMs" | "slowRestartMaxMs";
 
 export const DEFAULT_FAULTS: FaultRates = {
   queueDuplicate: 0.1,
@@ -31,7 +36,10 @@ export const DEFAULT_FAULTS: FaultRates = {
   modelTransient: 0.03,
   modelLostResponse: 0.03,
   vectorVisibilityMaxMs: 10 * 60_000,
-  vectorNeverVisible: 0,
+  vectorNeverVisible: 0.002,
+  consumerCrash: 0.01,
+  slowRestart: 0.1,
+  slowRestartMaxMs: 6 * 3_600_000,
 };
 
 export const NO_FAULTS: FaultRates = {
@@ -43,6 +51,9 @@ export const NO_FAULTS: FaultRates = {
   modelLostResponse: 0,
   vectorVisibilityMaxMs: 0,
   vectorNeverVisible: 0,
+  consumerCrash: 0,
+  slowRestart: 0,
+  slowRestartMaxMs: 0,
 };
 
 export class Faults {

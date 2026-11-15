@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_INGEST_CONFIG } from "../../src/core/ingest";
-import { ModelError, RetryableError, StepFailedError } from "../../src/core/ports";
+import { FatalError, ModelError, StepFailedError } from "../../src/core/ports";
 import { mulberry32 } from "../../src/core/prng";
 import { Faults, NO_FAULTS, type FaultKind } from "../../sim/faults";
 import { SimLoop } from "../../sim/loop";
@@ -75,7 +75,7 @@ describe("WorkflowEmulator", () => {
     expect(wf.instances.get("i1")!.status).toBe("complete");
   });
 
-  it("retries RetryableError after the delay, then fails the step with StepFailedError", async () => {
+  it("retries any non-fatal error after the delay, then fails the step with StepFailedError", async () => {
     const loop = new SimLoop(T0);
     const wf = new WorkflowEmulator(loop, scripted({}), opts);
     const times: number[] = [];
@@ -84,7 +84,7 @@ describe("WorkflowEmulator", () => {
       try {
         await step.do("flaky", async () => {
           times.push(loop.nowMs() - T0);
-          throw new RetryableError("not yet");
+          throw new Error("not yet");
         });
       } catch (e) {
         caught = e;
@@ -94,6 +94,26 @@ describe("WorkflowEmulator", () => {
     expect(times).toEqual([0, 60_000, 120_000, 180_000]);
     expect(caught).toBeInstanceOf(StepFailedError);
     expect((caught as StepFailedError).step).toBe("flaky");
+  });
+
+  it("does not retry a FatalError", async () => {
+    const loop = new SimLoop(T0);
+    const wf = new WorkflowEmulator(loop, scripted({}), opts);
+    let runs = 0;
+    let caught: unknown;
+    await wf.create("i1", async (step) => {
+      try {
+        await step.do("bad", async () => {
+          runs++;
+          throw new FatalError("no");
+        });
+      } catch (e) {
+        caught = e;
+      }
+    });
+    await loop.run(T0 + 3_600_000);
+    expect(runs).toBe(1);
+    expect(caught).toBeInstanceOf(StepFailedError);
   });
 
   it("errors the instance when a step result exceeds 1 MiB or the step limit is passed", async () => {

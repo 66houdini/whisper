@@ -53,6 +53,11 @@ export interface ObjectStore {
 export interface JobStore {
   get(id: string): Promise<Job | null>;
   put(job: Job): Promise<void>;
+  /**
+   * Compare-and-set: writes the job only if the stored job still has the expected state and run.
+   * Every state transition goes through this, so a stale writer cannot overwrite a newer state.
+   */
+  putIf(job: Job, expected: { state: JobState; runNo: number }): Promise<boolean>;
   /** Writes the job only if no job with its id exists. Returns whether it was written. */
   insert(job: Job): Promise<boolean>;
   byContentHash(hash: string): Promise<Job | null>;
@@ -70,9 +75,18 @@ export interface Ledger {
   commitAttempt(a: { attemptId: string; actualMn: number }): Promise<Ok<{ overrunMn: number }>>;
   expireAttempts(): Promise<{ presumed: string[] }>;
   release(a: { id: string }): Promise<Ok<{ releasedMn: number }>>;
+  reservationStatus(id: string): Promise<"open" | "released" | "none">;
   ingestAvailableMn(): Promise<number>;
   keyAvailableMn(apiKey: string): Promise<number>;
   snapshot(): Promise<LedgerState>;
+}
+
+/** Thrown inside a step when retrying cannot help (bad input, a broken invariant). Never retried. */
+export class FatalError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "FatalError";
+  }
 }
 
 /** Thrown inside a step to ask the runner to retry that step after a delay. */
@@ -94,7 +108,18 @@ export class StepFailedError extends Error {
   }
 }
 
-/** The subset of Cloudflare Workflows' step API that the ingest steps use. */
+/**
+ * The subset of Cloudflare Workflows' step API that the ingest steps use.
+ *
+ * Contract the M4 adapter must meet (the simulator's emulator meets it):
+ * - Any error other than FatalError is retried after a delay; FatalError maps to NonRetryableError.
+ * - The retry budget of every step must outlast the ledger's attempt timeout (15 min), because
+ *   `release` waits for lost attempts to be presumed spent, and `verify` waits for Vectorize
+ *   visibility. The emulator uses 10 retries 5 minutes apart.
+ * - When retries are exhausted, `do` throws StepFailedError naming the step.
+ * - Step names and their order are deterministic for a given job and run, so replays line up.
+ * - Starting an instance whose id already exists is a no-op (the adapter catches the duplicate).
+ */
 export interface StepRunner {
   /** Runs `fn` once; its JSON result is checkpointed and returned on every replay without running again. */
   do<T>(name: string, fn: () => Promise<T>): Promise<T>;

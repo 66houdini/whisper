@@ -45,9 +45,11 @@ export class QueueEmulator {
         this.op(); // delete (ack)
       } catch (e) {
         if (attempt + 1 >= MAX_RETRIES) {
+          // Dead-lettered. The job is still queued in the job store, so the next reset pass picks it up.
           this.deadLettered++;
-          throw e;
+          return;
         }
+        void e;
         this.loop.at(this.loop.nowMs() + RETRY_DELAY_MS, `retry ${msg.jobId}`, () => this.deliver(msg, attempt + 1));
       }
     });

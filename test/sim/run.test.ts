@@ -10,8 +10,8 @@ describe("runSim", () => {
     expect(r.metrics.workflowRestarts).toBe(0);
   });
 
-  it("seeds 1-8 with default faults: no violations under SJF-aging or FIFO", async () => {
-    for (let seed = 1; seed <= 8; seed++) {
+  it("seeds 1-4 with default faults: no violations under SJF-aging or FIFO (the fuzzer covers many more)", async () => {
+    for (let seed = 1; seed <= 4; seed++) {
       for (const policy of ["sjf-aging", "fifo"] as const) {
         const r = await runSim({ ...DEFAULT_RUN, seed, policy });
         expect(r.violations, `seed ${seed} ${policy}`).toEqual([]);

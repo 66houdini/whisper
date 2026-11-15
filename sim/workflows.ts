@@ -1,10 +1,11 @@
 /**
  * Emulates the Cloudflare Workflows semantics the ingest steps depend on: a step's result is
  * checkpointed once it returns; an instance that dies restarts from the beginning and replays
- * checkpointed steps without running them; RetryableError retries a step after a delay; a step
+ * checkpointed steps without running them; any error but FatalError retries a step after a delay
+ * (as real Workflows retry everything but NonRetryableError); a step
  * result over 1 MiB and more than `stepLimit` steps are errors.
  */
-import { RetryableError, StepFailedError, type StepRunner } from "../src/core/ports";
+import { FatalError, StepFailedError, type StepRunner } from "../src/core/ports";
 import type { Faults } from "./faults";
 import type { SimLoop } from "./loop";
 
@@ -60,7 +61,8 @@ export class WorkflowEmulator {
       } catch (e) {
         if (e instanceof InstanceCrash) {
           inst.restarts++;
-          this.loop.at(this.loop.nowMs() + this.opts.restartDelayMs, `wf ${id} scheduled restart`, () => this.start(id, inst, body));
+          const delay = this.faults.roll("slowRestart") ? 2 * 3_600_000 + this.faults.delayMs("slowRestartMaxMs") : this.opts.restartDelayMs;
+          this.loop.at(this.loop.nowMs() + delay, `wf ${id} scheduled restart`, () => this.start(id, inst, body));
           return;
         }
         inst.status = "errored";
@@ -83,14 +85,15 @@ export class WorkflowEmulator {
             r = await fn();
           } catch (e) {
             if (e instanceof InstanceCrash) throw e;
-            if (e instanceof RetryableError && attempt < opts.stepRetries) {
+            if (!(e instanceof FatalError) && attempt < opts.stepRetries) {
               await loop.sleep(opts.retryDelayMs);
               continue;
             }
             throw new StepFailedError(name, e instanceof Error ? e.message : String(e));
           }
           const json = JSON.stringify(r ?? null);
-          if (json.length > MAX_STEP_RESULT_BYTES) throw new StepFailedError(name, `step result of ${json.length} bytes exceeds 1 MiB`);
+          const bytes = Buffer.byteLength(json, "utf8");
+          if (bytes > MAX_STEP_RESULT_BYTES) throw new StepFailedError(name, `step result of ${bytes} bytes exceeds 1 MiB`);
           if (faults.roll("crashBeforeCheckpoint")) throw new InstanceCrash();
           inst.checkpoints.set(name, json);
           if (faults.roll("crashAfterCheckpoint")) throw new InstanceCrash();

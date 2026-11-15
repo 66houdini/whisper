@@ -2,11 +2,11 @@
  * One simulated run: a seeded workload over several days, the real core admission and ingest logic,
  * emulated Cloudflare services, injected faults, and invariants checked against independent truth.
  */
-import { onIngestRequest, onQueueMessage, onReset, type AdmissionDeps } from "../src/core/admission";
+import { instanceIdFor, onIngestRequest, onQueueMessage, onReset, onRetry, onSweep, type AdmissionDeps } from "../src/core/admission";
 import { assembleWords, chunkTranscript, type ChunkManifest, type RetrievalChunk } from "../src/core/chunking";
 import { DAY_MS, utcDay } from "../src/core/clock";
 import { CHUNKER_VERSION, vectorIdFor } from "../src/core/ids";
-import { DEFAULT_INGEST_CONFIG, reservationIdFor, runIngest, type IngestDeps } from "../src/core/ingest";
+import { DEFAULT_INGEST_CONFIG, reservationIdFor, runIngest, type IngestConfig, type IngestDeps } from "../src/core/ingest";
 import { transition, type Job } from "../src/core/job-state";
 import { LocalLedger } from "../src/core/ledger";
 import { DEFAULT_LEDGER_CONFIG, emptyLedger, poolBudgetMn, type LedgerState, type Ok } from "../src/core/ledger-math";
@@ -18,7 +18,7 @@ import { LIMITS } from "../config/limits";
 import { DEFAULT_FAULTS, Faults, type FaultRates } from "./faults";
 import { SimLoop } from "./loop";
 import { MemoryJobStore, MemoryObjectStore, MemoryVectorStore } from "./memory";
-import { MockProvider, syntheticWords } from "./provider";
+import { MockProvider, syntheticEmbedding, syntheticWords } from "./provider";
 import { QueueEmulator } from "./queue";
 import { generateWorkload } from "./workload";
 import { WorkflowEmulator } from "./workflows";
@@ -48,6 +48,10 @@ export interface Metrics {
   meanHoursToReady: number;
   maxHoursToReady: number;
   neuronsBilled: number;
+  /** Jobs that failed once and were retried by their user (exercises manual retry). */
+  manualRetries: number;
+  /** Most Neurons the provider billed in one UTC day. */
+  neuronsMaxDay: number;
   /** Jobs that had to pause part-way because budget ran out (the failure mode admission control prevents). */
   midJobBudgetPauses: number;
   providerRefusals: number;
@@ -89,6 +93,9 @@ class PermissiveLedger implements Ledger {
   async release() {
     return { ok: true as const, replay: false, releasedMn: 0 };
   }
+  async reservationStatus(): Promise<"none"> {
+    return "none";
+  }
   async ingestAvailableMn() {
     return Number.POSITIVE_INFINITY;
   }
@@ -119,7 +126,15 @@ export async function runSim(o: RunOptions): Promise<{ metrics: Metrics; violati
   // --- services ---
   const jobsInner = new MemoryJobStore();
   const objects = new MemoryObjectStore();
-  const vectorsInner = new MemoryVectorStore(loop, () => (faults.roll("vectorNeverVisible") ? null : faults.delayMs("vectorVisibilityMaxMs")));
+  const vectorsInner = new MemoryVectorStore(loop, (_id, writeNo) =>
+    writeNo === 1 && faults.roll("vectorNeverVisible") ? null : faults.delayMs("vectorVisibilityMaxMs"),
+  );
+  // Small batch sizes on some seeds, so the second and later embed and upsert batches are exercised.
+  const shape = rng.fork("shape");
+  const config: IngestConfig = { ...DEFAULT_INGEST_CONFIG, embedBatch: shape.pick([7, 16, 100]), upsertBatch: shape.pick([5, 13, 1000]) };
+  // Store calls take a little simulated time, so concurrent passes and instances genuinely interleave.
+  const latency = rng.fork("latency");
+  const storeDelay = () => (latency.chance(0.3) ? loop.sleep(latency.int(0, 50)) : Promise.resolve());
   const localLedger = checked ? new LocalLedger(DEFAULT_LEDGER_CONFIG, loop) : null;
   const ledger: Ledger = localLedger && o.plantBug !== "ledger-bypassed" ? localLedger : new PermissiveLedger();
   const provider = new MockProvider(loop, rng.fork("provider"), faults, {
@@ -165,29 +180,40 @@ export async function runSim(o: RunOptions): Promise<{ metrics: Metrics; violati
       return vectorsInner.getByIds(ids);
     },
   };
+  const checkReady = async (j: Job) => {
+    const prev = await jobsInner.get(j.id);
+    if (j.state === "ready" && prev?.state !== "ready") {
+      // ready must mean searchable: every vector readable at this moment
+      const ids = expectedIds(j);
+      const visible = await vectorsInner.getByIds(ids);
+      if (visible.length !== ids.length) violate("ready-implies-readable", `${j.id} marked ready with ${ids.length - visible.length} of ${ids.length} vectors not yet readable`);
+    }
+  };
   const jobs: JobStore = {
-    get: (id) => jobsInner.get(id),
-    insert: (j) => jobsInner.insert(j),
-    byContentHash: (h) => jobsInner.byContentHash(h),
-    listByState: (s) => jobsInner.listByState(s),
+    get: async (id) => (await storeDelay(), jobsInner.get(id)),
+    insert: async (j) => (await storeDelay(), jobsInner.insert(j)),
+    byContentHash: async (h) => (await storeDelay(), jobsInner.byContentHash(h)),
+    listByState: async (st) => (await storeDelay(), jobsInner.listByState(st)),
     nextAttemptNo: async (jobId, step) => {
+      await storeDelay();
       const n = await jobsInner.nextAttemptNo(jobId, step);
       return o.plantBug === "reused-attempt-ids" ? 1 : n;
     },
     put: async (j) => {
-      const prev = await jobsInner.get(j.id);
-      if (j.state === "ready" && prev?.state !== "ready") {
-        // ready must mean searchable: every vector readable at this moment
-        const ids = expectedIds(j);
-        const visible = await vectorsInner.getByIds(ids);
-        if (visible.length !== ids.length) violate("ready-implies-readable", `${j.id} marked ready with ${ids.length - visible.length} of ${ids.length} vectors not yet readable`);
-      }
+      await storeDelay();
+      await checkReady(j);
       return jobsInner.put(j);
+    },
+    putIf: async (j, expected) => {
+      await storeDelay();
+      const cur = await jobsInner.get(j.id);
+      if (cur && cur.state === expected.state && cur.runNo === expected.runNo) await checkReady(j);
+      return jobsInner.putIf(j, expected);
     },
   };
 
-  const deps: IngestDeps = { models: provider, vectors, objects, jobs, ledger, clock: loop, config: DEFAULT_INGEST_CONFIG };
-  const startWorkflow = (instanceId: string, jobId: string) => wf.create(instanceId, (step) => runIngest(jobId, step, deps));
+  const deps: IngestDeps = { models: provider, vectors, objects, jobs, ledger, clock: loop, config };
+  const startWorkflow = (instanceId: string, jobId: string, runNo: number) => wf.create(instanceId, (step) => runIngest(jobId, runNo, step, deps));
   // eslint-disable-next-line prefer-const
   let queue: QueueEmulator;
   const admission: AdmissionDeps = {
@@ -198,6 +224,8 @@ export async function runSim(o: RunOptions): Promise<{ metrics: Metrics; violati
     startWorkflow,
     enqueue: (jobId) => queue.send({ jobId }),
   };
+  /** The same admission, as seen by a consumer or cron that can die before any of its writes. */
+  const crashy = crashingAdmission(admission, faults);
 
   /** Without admission control: every job starts the moment its message arrives. */
   const startImmediately = async (msg: { jobId: string }) => {
@@ -205,10 +233,10 @@ export async function runSim(o: RunOptions): Promise<{ metrics: Metrics; violati
     if (!job || job.state !== "queued") return;
     const t = transition(job, "running", { nowMs: loop.nowMs() });
     if (!t.ok) return;
-    await jobs.put(t.job);
-    await startWorkflow(`${job.id}-run${job.runNo}`, job.id);
+    if (!(await jobs.putIf(t.job, { state: "queued", runNo: job.runNo }))) return;
+    await startWorkflow(instanceIdFor(job), job.id, job.runNo);
   };
-  queue = new QueueEmulator(loop, faults, admitted ? (m) => onQueueMessage(m, admission) : startImmediately);
+  queue = new QueueEmulator(loop, faults, admitted ? (m) => onQueueMessage(m, crashy) : startImmediately);
 
   if (checked && localLedger) {
     provider.onCall = async (jobId) => {
@@ -241,7 +269,7 @@ export async function runSim(o: RunOptions): Promise<{ metrics: Metrics; violati
   // The workload may be more than the Free plan can ingest in the upload window (one tenant is capped at
   // its key quota per day). Run long enough for the whole backlog to drain at full budget, plus slack.
   const est = (u: (typeof uploads)[number]) =>
-    estimateJobMn(DEFAULT_INGEST_CONFIG.pricing, {
+    estimateJobMn(config.pricing, {
       chunkSeconds: u.manifest.chunks.map((c) => c.durationSec),
       transcribeModel: DEFAULT_INGEST_CONFIG.models.transcribe,
       llmModel: DEFAULT_INGEST_CONFIG.models.llm,
@@ -251,17 +279,39 @@ export async function runSim(o: RunOptions): Promise<{ metrics: Metrics; violati
   for (const u of uploads) if (!u.duplicate) perKey.set(u.apiKey, (perKey.get(u.apiKey) ?? 0) + est(u));
   const total = [...perKey.values()].reduce((a, b) => a + b, 0);
   const drainDays = Math.ceil(Math.max(total / poolBudgetMn(DEFAULT_LEDGER_CONFIG, "ingest"), ...[...perKey.values()].map((v) => v / DEFAULT_LEDGER_CONFIG.keyQuotaMn)));
-  const horizonDays = o.days + drainDays + SETTLE_DAYS;
+  // +1: a manual retry after a failure costs up to a day.
+  const horizonDays = o.days + drainDays + SETTLE_DAYS + 1;
   const endMs = START_MS + horizonDays * DAY_MS;
+  // A user who retries a failed job an hour after it fails, up to three times.
+  const retries = new Map<string, number>();
+  let manualRetries = 0;
+  const retryFailed = async () => {
+    for (const j of await jobs.listByState(["failed"])) {
+      if (loop.nowMs() - j.updatedAtMs < 3_600_000 || (retries.get(j.id) ?? 0) >= 3) continue;
+      if ((await onRetry({ jobId: j.id }, admission)).ok) {
+        retries.set(j.id, (retries.get(j.id) ?? 0) + 1);
+        manualRetries++;
+      }
+    }
+  };
+  const survive = async (f: () => Promise<unknown>) => {
+    try {
+      await f();
+    } catch (e) {
+      if (!(e instanceof SimulatedCrash)) throw e; // a crashed cron pass simply runs again next time
+    }
+  };
   for (let t = START_MS + 15 * 60_000; t < endMs; t += 15 * 60_000) {
-    loop.at(t, "cron expire", async () => {
+    loop.at(t, "cron sweep", async () => {
       await ledger.expireAttempts();
+      if (admitted) await survive(() => onSweep(crashy));
+      await retryFailed();
       sampleLedger();
     });
   }
   for (let d = 1; d < horizonDays; d++) {
     loop.at(START_MS + d * DAY_MS - 1, "sample ledger", () => sampleLedger());
-    if (admitted) loop.at(START_MS + d * DAY_MS, "cron reset", () => onReset(admission));
+    if (admitted) loop.at(START_MS + d * DAY_MS, "cron reset", () => survive(() => onReset(crashy)));
   }
   const origCommit = ledger.commitAttempt.bind(ledger);
   ledger.commitAttempt = async (a) => {
@@ -294,10 +344,12 @@ export async function runSim(o: RunOptions): Promise<{ metrics: Metrics; violati
         const c = want[v.metadata.chunkIndex];
         if (!c || v.id !== ids[v.metadata.chunkIndex] || v.metadata.text !== c.text || v.metadata.startSec !== c.startSec || v.metadata.endSec !== c.endSec) {
           violate("exactly-once-vectors", `${job.id}: vector ${v.id} does not match chunk ${v.metadata.chunkIndex}`);
+        } else if (JSON.stringify(v.values) !== JSON.stringify(syntheticEmbedding(c.text))) {
+          violate("vector-values-match-chunk", `${job.id}: vector for chunk ${v.metadata.chunkIndex} holds another chunk's embedding`);
         }
       }
     } else if (job.state === "failed") {
-      violate("no-failures", `${job.id} failed at ${job.failure?.step}: ${job.failure?.error}`);
+      violate("unrecovered-failure", `${job.id} failed at ${job.failure?.step} after ${retries.get(job.id) ?? 0} retries: ${job.failure?.error}`);
     } else if (job.state !== "rejected") {
       violate("settled", `${job.id} still ${job.state} after ${horizonDays} days (backlog drains in ${drainDays} at full budget)`);
     }
@@ -308,6 +360,15 @@ export async function runSim(o: RunOptions): Promise<{ metrics: Metrics; violati
   }
   for (const id of submitted) if (!known.has(id)) violate("no-lost-jobs", `accepted upload ${id} has no job`);
   for (const [id, inst] of wf.instances) if (inst.status === "errored") violate("instance-errored", `${id}: ${inst.error}`);
+  if (localLedger) {
+    for (const job of allJobs) {
+      if (job.state !== "ready" && job.state !== "failed" && job.state !== "rejected") continue;
+      for (let run = 1; run <= job.runNo; run++) {
+        const r = localLedger.peek().reservation(reservationIdFor({ id: job.id, runNo: run }));
+        if (r?.status === "open") violate("no-leaked-holds", `${job.id} is ${job.state} but run ${run} still holds ${r.heldMn} mN`);
+      }
+    }
+  }
 
   if (checked && provider.refusals > 0) violate("no-provider-refusals", `${provider.refusals} model calls refused for budget`);
   const queueLimit = LIMITS["queues.opsPerDay"]!.value as number;
@@ -316,8 +377,12 @@ export async function runSim(o: RunOptions): Promise<{ metrics: Metrics; violati
   const meterTotal = [...provider.meterMn.values()].reduce((a, b) => a + b, 0);
   const ledgerTotal = [...ledgerByDay.values()].reduce((a, b) => a + b, 0);
   if (localLedger && ledgerTotal < meterTotal) violate("ledger-not-below-meter", `ledger recorded ${ledgerTotal} mN, provider billed ${meterTotal} mN`);
-  const capMn = (LIMITS["workersAi.neuronsPerDay"]!.value as number) * 1000;
-  for (const [day, mn] of provider.meterMn) if (mn > capMn) violate("provider-under-cap", `${day}: ${mn} mN billed`);
+  // With no query traffic in M2, what the provider billed in a day must fit the ingestion pool. (The
+  // provider's own 10,000 N cap cannot catch an over-admission of up to the query reserve.)
+  if (checked) {
+    const pool = poolBudgetMn(DEFAULT_LEDGER_CONFIG, "ingest");
+    for (const [day, mn] of provider.meterMn) if (mn > pool) violate("ingest-spend-within-pool", `${day}: ${mn} mN billed against a ${pool} mN pool`);
+  }
 
   // --- metrics ---
   const ready = allJobs.filter((j) => j.state === "ready");
@@ -334,6 +399,8 @@ export async function runSim(o: RunOptions): Promise<{ metrics: Metrics; violati
     meanHoursToReady: hours.length ? hours.reduce((a, b) => a + b, 0) / hours.length : 0,
     maxHoursToReady: hours.length ? Math.max(...hours) : 0,
     neuronsBilled: meterTotal / 1000,
+    manualRetries,
+    neuronsMaxDay: Math.max(0, ...provider.meterMn.values()) / 1000,
     midJobBudgetPauses: pauses,
     providerRefusals: provider.refusals,
     queueOpsMaxDay,
@@ -341,6 +408,39 @@ export async function runSim(o: RunOptions): Promise<{ metrics: Metrics; violati
     workflowRestarts: [...wf.instances.values()].reduce((n, i) => n + i.restarts, 0),
     faultsFired: { ...faults.fired },
   };
-  void utcDay;
   return { metrics, violations, trace: loop.trace };
+}
+
+/** Thrown where a consumer or cron pass "dies". */
+class SimulatedCrash extends Error {
+  constructor(where: string) {
+    super(`simulated crash before ${where}`);
+  }
+}
+
+/** Wraps admission's writes so that a consumer can die before any one of them. */
+function crashingAdmission(a: AdmissionDeps, faults: Faults): AdmissionDeps {
+  const maybe = (where: string) => {
+    if (faults.roll("consumerCrash")) throw new SimulatedCrash(where);
+  };
+  return {
+    ...a,
+    jobs: {
+      ...a.jobs,
+      putIf: async (j, e) => (maybe("job write"), a.jobs.putIf(j, e)),
+    },
+    ledger: {
+      reserve: async (x) => (maybe("reserve"), a.ledger.reserve(x)),
+      extend: (x) => a.ledger.extend(x),
+      beginAttempt: (x) => a.ledger.beginAttempt(x),
+      commitAttempt: (x) => a.ledger.commitAttempt(x),
+      expireAttempts: () => a.ledger.expireAttempts(),
+      release: async (x) => (maybe("release"), a.ledger.release(x)),
+      reservationStatus: (x) => a.ledger.reservationStatus(x),
+      ingestAvailableMn: () => a.ledger.ingestAvailableMn(),
+      keyAvailableMn: (k) => a.ledger.keyAvailableMn(k),
+      snapshot: () => a.ledger.snapshot(),
+    },
+    startWorkflow: async (i, j, r) => (maybe("start"), a.startWorkflow(i, j, r)),
+  };
 }

@@ -1,6 +1,6 @@
 name: nightly-fuzz
 
-# 2,000 seeds x 2 policies, split across 8 parallel jobs of 250 seeds (each roughly 10-12 minutes).
+# 2,000 seeds x 2 policies, split across 16 parallel jobs of 125 seeds (each roughly 15-20 minutes).
 on:
   schedule:
     - cron: "0 3 * * *"
@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3, 4, 5, 6, 7]
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -21,4 +21,4 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm sim:fuzz --seeds 250 --from $(( ${{ matrix.shard }} * 250 + 1 ))
+      - run: pnpm sim:fuzz --seeds 125 --from $(( ${{ matrix.shard }} * 125 + 1 ))

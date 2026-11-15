@@ -4,7 +4,8 @@ import { onIngestRequest, onQueueMessage, onReset, onRetry, instanceIdFor, type 
 import type { ChunkManifest } from "../../src/core/chunking";
 import { fakeClock, nextUtcResetMs } from "../../src/core/clock";
 import { CHUNKER_VERSION, sha256Hex, vectorIdFor } from "../../src/core/ids";
-import { DEFAULT_INGEST_CONFIG, OBJECT_KEYS, parseCleanOutput, reservationIdFor, runIngest, type IngestDeps } from "../../src/core/ingest";
+import { DEFAULT_INGEST_CONFIG, objectKeys, parseCleanOutput, reservationIdFor, runIngest, type IngestDeps } from "../../src/core/ingest";
+const OBJECT_KEYS = objectKeys(DEFAULT_INGEST_CONFIG);
 import { LocalLedger } from "../../src/core/ledger";
 import { DEFAULT_LEDGER_CONFIG } from "../../src/core/ledger-math";
 import { DEFAULT_PRICING } from "../../src/core/pricing";
@@ -24,7 +25,7 @@ function manifestOf(name: string, chunks: [number, number][]): ChunkManifest {
 }
 const THREE = (name = "three") => manifestOf(name, [[0, 120], [118, 120], [236, 60]]);
 
-function world(opts: { visibility?: (id: string) => number | null } = {}) {
+function world(opts: { visibility?: (id: string, writeNo: number) => number | null } = {}) {
   const clock = fakeClock(T0);
   const jobs = new MemoryJobStore();
   const objects = new MemoryObjectStore();
@@ -62,7 +63,7 @@ describe("runIngest", () => {
   it("happy path: a 3-chunk job ends ready with exactly one vector per retrieval chunk, at deterministic ids", async () => {
     const w = world();
     const jobId = await admitted(w);
-    const out = await runIngest(jobId, new TestRunner(w.clock), w.deps);
+    const out = await runIngest(jobId, 1, new TestRunner(w.clock), w.deps);
     expect(out.kind).toBe("ready");
     const job = (await w.jobs.get(jobId))!;
     expect(job.state).toBe("ready");
@@ -84,12 +85,12 @@ describe("runIngest", () => {
   it("re-running a finished job with a fresh runner makes no model calls and leaves the store identical", async () => {
     const w = world();
     const jobId = await admitted(w);
-    await runIngest(jobId, new TestRunner(w.clock), w.deps);
+    await runIngest(jobId, 1, new TestRunner(w.clock), w.deps);
     const before = JSON.stringify(w.vectors.all());
     const calls = w.models.calls.length;
     const job = (await w.jobs.get(jobId))!;
     await w.jobs.put({ ...job, state: "running" }); // as if the instance were replayed from scratch
-    const out = await runIngest(jobId, new TestRunner(w.clock), w.deps);
+    const out = await runIngest(jobId, 1, new TestRunner(w.clock), w.deps);
     expect(out.kind).toBe("ready");
     expect(w.models.calls.length).toBe(calls);
     expect(JSON.stringify(w.vectors.all())).toBe(before);
@@ -99,7 +100,7 @@ describe("runIngest", () => {
     const w = world();
     const jobId = await admitted(w);
     w.models.failNext("transcribe", "transient", "unknown", (d) => d === "chunk 1");
-    const out = await runIngest(jobId, new TestRunner(w.clock), w.deps);
+    const out = await runIngest(jobId, 1, new TestRunner(w.clock), w.deps);
     expect(out.kind).toBe("ready");
     const snap = await w.ledger.snapshot();
     expect(snap.attempts[`${jobId}:transcribe:1:1`]).toMatchObject({ status: "presumed" });
@@ -116,7 +117,7 @@ describe("runIngest", () => {
     const w = world();
     const jobId = await admitted(w);
     w.models.failNext("embed", "transient", "no");
-    expect((await runIngest(jobId, new TestRunner(w.clock), w.deps)).kind).toBe("ready");
+    expect((await runIngest(jobId, 1, new TestRunner(w.clock), w.deps)).kind).toBe("ready");
     const zero = Object.values((await w.ledger.snapshot()).attempts).filter((a) => a.step === "embed:0" && a.chargedMn === 0);
     expect(zero.length).toBe(1);
   });
@@ -136,7 +137,7 @@ describe("runIngest", () => {
     w.models.failNext("transcribe", "transient", "unknown", (d) => d === "chunk 0");
     w.models.failNext("transcribe", "transient", "unknown", (d) => d === "chunk 0");
     const runner = new TestRunner(w.clock);
-    const out = await runIngest(jobId, runner, w.deps);
+    const out = await runIngest(jobId, 1, runner, w.deps);
     expect(out.kind).toBe("ready");
     expect(runner.ran.some((n) => n.startsWith("wait:"))).toBe(true);
     expect(w.clock.nowMs()).toBeGreaterThanOrEqual(nextUtcResetMs(T0));
@@ -146,14 +147,14 @@ describe("runIngest", () => {
     const w = world();
     const jobId = await admitted(w);
     await w.objects.put(OBJECT_KEYS.segment(jobId, 0), "{not json");
-    expect((await runIngest(jobId, new TestRunner(w.clock), w.deps)).kind).toBe("ready");
+    expect((await runIngest(jobId, 1, new TestRunner(w.clock), w.deps)).kind).toBe("ready");
     expect(w.models.calls.filter((c) => c.detail === "chunk 0").length).toBe(1);
   });
 
   it("a job whose vectors never become visible fails at verify, not ready", async () => {
     const w = world({ visibility: () => null });
     const jobId = await admitted(w);
-    const out = await runIngest(jobId, new TestRunner(w.clock), w.deps);
+    const out = await runIngest(jobId, 1, new TestRunner(w.clock), w.deps);
     expect(out).toMatchObject({ kind: "failed", step: "verify:0" });
     expect((await w.jobs.get(jobId))!).toMatchObject({ state: "failed", failure: { step: "verify:0" } });
   });
@@ -162,7 +163,7 @@ describe("runIngest", () => {
     const w = world();
     const jobId = await admitted(w);
     w.models.failNext("complete", "invalid_input", "no");
-    expect(await runIngest(jobId, new TestRunner(w.clock), w.deps)).toMatchObject({ kind: "failed", step: "clean" });
+    expect(await runIngest(jobId, 1, new TestRunner(w.clock), w.deps)).toMatchObject({ kind: "failed", step: "clean" });
   });
 });
 
@@ -199,11 +200,14 @@ describe("admission", () => {
     expect(w.jobs.all().length).toBe(1);
   });
 
-  it("a duplicate queue message is ignored and starts no second instance", async () => {
+  it("a duplicate queue message re-issues the same idempotent start and admits nothing new", async () => {
     const w = world();
     const jobId = await admitted(w);
-    expect(await onQueueMessage({ jobId }, w.admission)).toBe("ignored");
-    expect(w.started).toEqual([{ instanceId: instanceIdFor((await w.jobs.get(jobId))!), jobId }]);
+    const before = await w.ledger.snapshot();
+    expect(await onQueueMessage({ jobId }, w.admission)).toBe("started");
+    const id = instanceIdFor((await w.jobs.get(jobId))!);
+    expect(w.started.map((x) => x.instanceId)).toEqual([id, id]);
+    expect(await w.ledger.snapshot()).toEqual(before);
   });
 
   it("starting a job reserves its whole estimate", async () => {
@@ -261,7 +265,7 @@ describe("admission", () => {
   it("manual retry re-queues a failed job as a new run", async () => {
     const w = world({ visibility: () => null });
     const jobId = await admitted(w);
-    await runIngest(jobId, new TestRunner(w.clock), w.deps);
+    await runIngest(jobId, 1, new TestRunner(w.clock), w.deps);
     expect(await onRetry({ jobId }, w.admission)).toEqual({ ok: true });
     expect((await w.jobs.get(jobId))!).toMatchObject({ state: "queued", runNo: 2 });
     expect(w.enqueued.filter((x) => x === jobId).length).toBe(2);

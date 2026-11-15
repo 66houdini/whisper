@@ -80,6 +80,12 @@ export class LocalLedger implements Ledger {
     return out.result;
   }
 
+  async reservationStatus(id: string): Promise<"open" | "released" | "none"> {
+    this.now();
+    const r = this.state.reservations[id];
+    return r ? r.status : "none";
+  }
+
   async ingestAvailableMn(): Promise<number> {
     this.now();
     return availableMn(this.cfg, this.state, "ingest");

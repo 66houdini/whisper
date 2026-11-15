@@ -1,7 +1,10 @@
 /** Test doubles for core ingest tests: a scripted model client and a simple, fault-free step runner. */
 import type { AudioChunk, Word } from "../../src/core/chunking";
 import type { FakeClock } from "../../src/core/clock";
-import { ModelError, RetryableError, StepFailedError, type ModelClient, type ModelErrorKind, type StepRunner } from "../../src/core/ports";
+import { FatalError, ModelError, StepFailedError, type ModelClient, type ModelErrorKind, type StepRunner } from "../../src/core/ports";
+
+/** The instance died (eviction). TestRunner never converts it; the test resumes with the same runner. */
+export class Crash extends Error {}
 
 type Call = "transcribe" | "complete" | "embed";
 
@@ -54,7 +57,7 @@ export class ScriptedModels implements ModelClient {
   }
 }
 
-/** Checkpoints in a map; retries RetryableError after advancing the clock; no crashes. */
+/** Checkpoints in a map; retries anything but FatalError after advancing the clock; crashes once at the named steps. */
 export class TestRunner implements StepRunner {
   readonly checkpoints = new Map<string, string>();
   readonly ran: string[] = [];
@@ -62,11 +65,13 @@ export class TestRunner implements StepRunner {
   constructor(
     private readonly clock: FakeClock,
     private readonly opts = { retries: 6, retryDelayMs: 300_000 },
+    private readonly crashOnce: Set<string> = new Set(),
   ) {}
 
   async do<T>(name: string, fn: () => Promise<T>): Promise<T> {
     const saved = this.checkpoints.get(name);
     if (saved !== undefined) return JSON.parse(saved) as T;
+    if (this.crashOnce.delete(name)) throw new Crash(`crashed at ${name}`);
     for (let attempt = 0; ; attempt++) {
       try {
         this.ran.push(name);
@@ -74,7 +79,7 @@ export class TestRunner implements StepRunner {
         this.checkpoints.set(name, JSON.stringify(r ?? null));
         return JSON.parse(JSON.stringify(r ?? null)) as T;
       } catch (e) {
-        if (e instanceof RetryableError && attempt < this.opts.retries) {
+        if (!(e instanceof FatalError) && attempt < this.opts.retries) {
           this.clock.advance(this.opts.retryDelayMs);
           continue;
         }
