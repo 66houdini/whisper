@@ -28,8 +28,9 @@ function assertAmount(name: string, v: number): void {
 }
 
 /**
- * Neurons to integer milli-Neurons, rounded up (the conservative direction).
- * The small epsilon stops float noise such as 233150.00000000003 from rounding up a whole mN.
+ * Neurons to integer milli-Neurons, rounded up (the conservative direction), except that anything
+ * within 1e-6 mN above an integer rounds down: that is float noise such as 233150.00000000003,
+ * not real cost.
  */
 export function toMilliNeurons(neurons: number): MilliNeurons {
   assertAmount("neurons", neurons);

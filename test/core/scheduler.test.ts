@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DAY_MS, HOUR_MS, nextUtcResetMs } from "../../src/core/clock";
+import { DEFAULT_LEDGER_CONFIG, poolBudgetMn } from "../../src/core/ledger-math";
 import {
   DEFAULT_SCHEDULER_CONFIG,
   decide,
@@ -11,7 +12,7 @@ import {
 } from "../../src/core/scheduler";
 
 const NOW = Date.UTC(2026, 10, 13, 12);
-const cfg: SchedulerConfig = { policy: "sjf-aging", agingMnPerHour: 100, blockingAgeMs: DAY_MS, ingestBudgetMn: 7_700 };
+const cfg: SchedulerConfig = { policy: "sjf-aging", agingMnPerHour: 100, blockingAgeMs: DAY_MS, ingestBudgetMn: 7_700, keyQuotaMn: 7_700 };
 const fifo: SchedulerConfig = { ...cfg, policy: "fifo" };
 const job = (id: string, estimateMn: number, ageMs = 0, apiKey = "k1"): PendingJob => ({ id, apiKey, estimateMn, enqueuedAtMs: NOW - ageMs });
 const input = (pending: PendingJob[], ingestAvailableMn: number, keyAvailableMn: Record<string, number> = {}) => ({
@@ -24,7 +25,12 @@ const ids = (jobs: PendingJob[]) => jobs.map((j) => j.id);
 
 describe("defaults", () => {
   it("match the design", () => {
-    expect(DEFAULT_SCHEDULER_CONFIG).toEqual({ policy: "sjf-aging", agingMnPerHour: 100_000, blockingAgeMs: DAY_MS, ingestBudgetMn: 7_700_000 });
+    expect(DEFAULT_SCHEDULER_CONFIG).toEqual({ policy: "sjf-aging", agingMnPerHour: 100_000, blockingAgeMs: DAY_MS, ingestBudgetMn: 7_700_000, keyQuotaMn: 3_850_000 });
+  });
+
+  it("take their budgets from the ledger defaults, so the two cannot drift apart", () => {
+    expect(DEFAULT_SCHEDULER_CONFIG.ingestBudgetMn).toBe(poolBudgetMn(DEFAULT_LEDGER_CONFIG, "ingest"));
+    expect(DEFAULT_SCHEDULER_CONFIG.keyQuotaMn).toBe(DEFAULT_LEDGER_CONFIG.keyQuotaMn);
   });
 });
 
@@ -94,7 +100,7 @@ describe("decide", () => {
     ]);
   });
 
-  it("a job over its key quota is deferred without blocking other keys, even when it is old", () => {
+  it("a job over its key quota is deferred without blocking other keys", () => {
     const d = decide(cfg, input([job("mine", 500, DAY_MS + 1, "k1"), job("theirs", 600, 0, "k2")], 5_000, { k1: 400 }));
     expect(d.start).toEqual(["theirs"]);
     expect(d.defer.map((x) => [x.id, x.reason])).toEqual([["mine", "key_quota"]]);
@@ -104,6 +110,29 @@ describe("decide", () => {
     const d = decide(cfg, input([job("a", 300), job("b", 300), job("c", 300, 0, "k2")], 5_000, { k1: 500 }));
     expect(d.start).toEqual(["a", "c"]);
     expect(d.defer.map((x) => [x.id, x.reason])).toEqual([["b", "key_quota"]]);
+  });
+
+  it("rejects a job larger than one key's whole daily quota (review I1)", () => {
+    const d = decide({ ...cfg, keyQuotaMn: 500 }, input([job("big", 600, DAY_MS * 400)], 7_700));
+    expect(d.reject).toEqual([{ id: "big", reason: "exceeds_daily_budget" }]);
+  });
+
+  it("an old job held back by its key quota stops newer jobs of the same key, not other keys (review I2)", () => {
+    const d = decide(cfg, input([job("old", 500, DAY_MS + 1, "k1"), job("new", 10, 0, "k1"), job("other", 10, 0, "k2")], 5_000, { k1: 400 }));
+    expect(d.start).toEqual(["other"]);
+    expect(d.defer.map((x) => [x.id, x.reason])).toEqual([
+      ["old", "key_quota"],
+      ["new", "blocked_by_older_job"],
+    ]);
+  });
+
+  it("fifo: a key-quota deferral holds back later jobs of that key", () => {
+    const d = decide(fifo, input([job("head", 500, 5, "k1"), job("next", 10, 0, "k1"), job("other", 10, 0, "k2")], 5_000, { k1: 400 }));
+    expect(d.start).toEqual(["other"]);
+    expect(d.defer.map((x) => [x.id, x.reason])).toEqual([
+      ["head", "key_quota"],
+      ["next", "blocked_by_older_job"],
+    ]);
   });
 
   it("rejects a job that could never fit in a whole day", () => {

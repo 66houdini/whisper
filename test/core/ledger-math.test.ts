@@ -19,7 +19,7 @@ import {
 } from "../../src/core/ledger-math";
 import { deepFreeze } from "./helpers";
 
-const cfg: LedgerConfig = { capMn: 10_000, safetyMarginMn: 300, queryReserveMn: 2_000, keyQuotaMn: 5_000, attemptTimeoutMs: 1_000 };
+const cfg: LedgerConfig = { capMn: 10_000, safetyMarginMn: 300, queryReserveMn: 2_000, keyQuotaMn: 5_000, attemptTimeoutMs: 1_000, tombstoneDays: 3 };
 const DAY = "2026-11-13";
 const fresh = (): LedgerState => deepFreeze(emptyLedger(DAY));
 
@@ -210,7 +210,7 @@ describe("release", () => {
 });
 
 describe("rollover", () => {
-  it("resets committed totals and carries open holds into the new day", () => {
+  it("resets committed totals, carries open holds, and keeps finished records", () => {
     let s = res(fresh(), "j1", 1_000).state;
     s = res(s, "j2", 500, "ingest", "k2").state;
     s = begin(s, "a1", "j1", 400).state;
@@ -224,8 +224,11 @@ describe("rollover", () => {
     expect(reservedMn(next, "ingest")).toBe(600);
     expect(availableMn(cfg, next, "ingest")).toBe(7_100);
     expect(keyUsedMn(next, "k1")).toBe(600);
-    expect(Object.keys(next.reservations)).toEqual(["j1"]);
-    expect(Object.keys(next.attempts)).toEqual(["a2"]);
+    // finished records stay as tombstones so replays after midnight are recognised
+    expect(Object.keys(next.reservations).sort()).toEqual(["j1", "j2"]);
+    expect(next.reservations["j2"]).toMatchObject({ status: "released", heldMn: 0 });
+    expect(Object.keys(next.attempts).sort()).toEqual(["a1", "a2"]);
+    expect(next.attempts["a1"]).toMatchObject({ status: "committed" });
     const c = commit(next, "a2", 300);
     expect(committedTotalMn(c.state)).toBe(300);
   });

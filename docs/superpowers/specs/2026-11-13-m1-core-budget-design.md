@@ -98,24 +98,59 @@ ledger, workflow) is a wrapper around these.
   flagged as an overrun. "Committed never exceeds the cap" is therefore proved under
   the stated condition that total overrun stays within the safety margin, and the
   ledger reports `overCap` if it does not.
-- **Idempotency.** `reserve` is idempotent on reservation id, `commit` on attempt id,
-  `release` on reservation id. Replays change nothing.
+- **Idempotency.** `reserve` is idempotent on reservation id, `extend` on extension
+  id, `beginAttempt` and `commitAttempt` on attempt id, `release` on reservation id.
+  Replays change nothing, including after midnight: finished reservations and
+  attempts are kept as tombstones for `tombstoneDays` (default 3, the Free-plan
+  Workflow retention) after they close, and a reservation is kept as long as any of
+  its attempts. A replay older than that window is not recognised, and callers must
+  not issue one. Reusing an id with different parameters returns `conflict`, never
+  a silent replay. (Revised after the M1 review found that rollover dropped these
+  records, so a replay after midnight double-charged or leaked a hold.)
 - **Day rollover.** Committed totals reset. Reservations still open carry their
   unspent hold into the new day, because that spend will land on the new day's
-  allocation.
+  allocation. A late commit on an attempt from an earlier day is recorded on the
+  day it arrives.
 - **Per-key quota.** One configurable daily amount per API key (default 50 % of the
   ingestion budget), checked at `reserve` alongside the pool.
-- **Jobs larger than a whole day's ingestion budget** are rejected at admission with
-  reason `exceeds_daily_budget`, not deferred forever. With the defaults that is
-  roughly 2.5 hours of audio.
+- **Jobs that could never fit** are rejected at admission with reason
+  `exceeds_daily_budget`, not deferred forever. The ceiling is the smaller of the
+  day's ingestion budget and one key's daily quota. With the default estimate (about
+  68 Neurons per audio-minute) that is **56 minutes of audio per job** under the key
+  quota, and 113 minutes under the pool. (Corrected: an earlier version said 2.5
+  hours and ignored the key quota.)
 - **Job estimate.** Transcription from exact chunk durations (overlap included);
   cleanup and embedding from assumed words-per-minute and tokens-per-word, times a
   safety factor. Defaults: 170 wpm, 1.4 tokens per word, factor 1.15. All are
   parameters, to be reconciled against real runs in M7.
-- **Aging defaults.** Age credit of 100 N per hour waited; blocking after 24 h.
+- **Aging defaults.** Age credit of 100 N per hour waited; blocking after 24 h. A
+  blocking job that the pool cannot cover holds back every job behind it; one that
+  only its key quota cannot cover holds back later jobs of that key. (The key case
+  was added after the M1 review showed a same-key trickle starving a job forever.)
+- **What "never starves" means, as tested.** A job that can fit starts no later
+  than B + (n + 2) x (longest hold + 1 day), where B is when it starts blocking (its
+  enqueue time under FIFO, enqueue + 24 h under SJF-aging) and n is the number of jobs
+  queued before it. The bound depends on the longest time a started job holds
+  budget, which nothing in `src/core/` enforces; the workflow must. The aging credit
+  only affects order; the blocking rule is what prevents starvation.
 - **Scheduler output is advisory.** It returns an ordered list of jobs to start and
   jobs to defer with `eligibleAfterMs` (next UTC reset) and a reason. The ledger's
   `reserve` remains the authority; a start the ledger refuses becomes a deferral.
+  `eligibleAfterMs` is not a lower bound: a release can free budget sooner.
+
+## Known limits, for M2 and M5
+
+- The caller must roll the ledger over before any operation on a new day, and before
+  `expireAttempts`. An attempt open across midnight is charged to the new day.
+- The safety margin and `overrunMn` are shared by both pools, so a query overrun eats
+  into the margin ingestion relies on.
+- A commit's `overrunMn` result (actual minus estimate) differs from the state's
+  `overrunMn` (spend no hold covered).
+- Every operation copies and scans the whole state, so cost grows with the number of
+  reservations and attempts held that day. Fine for M2; M5 may need indexes or
+  per-row storage.
+- There is no way to abandon a reservation with an open attempt except waiting for
+  the attempt timeout.
 
 ## Left to the builder
 

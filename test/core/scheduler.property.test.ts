@@ -4,7 +4,9 @@ import { DAY_MS, HOUR_MS } from "../../src/core/clock";
 import { decide, type PendingJob, type SchedulerConfig } from "../../src/core/scheduler";
 
 const BUDGET = 1_000;
-const sjf: SchedulerConfig = { policy: "sjf-aging", agingMnPerHour: 10, blockingAgeMs: DAY_MS, ingestBudgetMn: BUDGET };
+const KEY_QUOTA = 600;
+const KEYS = ["k0", "k1", "k2"] as const;
+const sjf: SchedulerConfig = { policy: "sjf-aging", agingMnPerHour: 10, blockingAgeMs: DAY_MS, ingestBudgetMn: BUDGET, keyQuotaMn: KEY_QUOTA };
 const fifo: SchedulerConfig = { ...sjf, policy: "fifo" };
 const policies = fc.constantFrom(sjf, fifo);
 
@@ -13,7 +15,7 @@ const policies = fc.constantFrom(sjf, fifo);
 const NOW = Date.UTC(2026, 10, 13, 12);
 const jobArb: fc.Arbitrary<PendingJob> = fc.record({
   id: fc.integer({ min: 0, max: 30 }).map((n) => `j${n}`),
-  apiKey: fc.constantFrom("k0", "k1", "k2"),
+  apiKey: fc.constantFrom(...KEYS),
   estimateMn: fc.oneof(fc.integer({ min: 0, max: 50 }), fc.integer({ min: 0, max: BUDGET + 200 })),
   // A few fixed times as well as arbitrary ones, so that exact ties in cost and age actually occur.
   enqueuedAtMs: fc.oneof(fc.constantFrom(NOW, NOW - HOUR_MS, NOW - 2 * DAY_MS), fc.integer({ min: NOW - 3 * DAY_MS, max: NOW })),
@@ -21,7 +23,7 @@ const jobArb: fc.Arbitrary<PendingJob> = fc.record({
 const inputArb = fc.record({
   nowMs: fc.constant(NOW),
   ingestAvailableMn: fc.integer({ min: -100, max: BUDGET }),
-  keyAvailableMn: fc.dictionary(fc.constantFrom("k0", "k1"), fc.integer({ min: 0, max: BUDGET })),
+  keyAvailableMn: fc.dictionary(fc.constantFrom("k0", "k1"), fc.integer({ min: 0, max: KEY_QUOTA })),
   pending: fc.array(jobArb, { maxLength: 40, size: "max" }),
 });
 
@@ -51,14 +53,14 @@ describe("scheduler: single decision", () => {
     );
   });
 
-  it("puts every distinct job in exactly one of start, defer, reject", () => {
+  it("puts every distinct job in exactly one of start, defer, reject; rejects exactly the jobs that can never fit", () => {
     fc.assert(
       fc.property(policies, inputArb, (cfg, input) => {
         const d = decide(cfg, input);
         const all = [...d.start, ...d.defer.map((x) => x.id), ...d.reject.map((x) => x.id)];
         expect(all.slice().sort()).toEqual([...firstById(input.pending).keys()].sort());
-        // rejected exactly when the job could never fit in a whole day
-        const oversize = [...firstById(input.pending).values()].filter((j) => j.estimateMn > cfg.ingestBudgetMn).map((j) => j.id);
+        const ceiling = Math.min(cfg.ingestBudgetMn, cfg.keyQuotaMn);
+        const oversize = [...firstById(input.pending).values()].filter((j) => j.estimateMn > ceiling).map((j) => j.id);
         expect(d.reject.map((r) => r.id).sort()).toEqual(oversize.sort());
       }),
       { numRuns: 500 },
@@ -84,124 +86,189 @@ describe("scheduler: single decision", () => {
 
 // ---------- multi-day starvation model ----------
 //
-// Jobs that start hold their estimate until they finish, and may finish after midnight, so the
-// budget at a reset is not always whole. That carried-over hold is what can starve a large job.
+// A started job holds its estimate until it finishes, possibly after one or two midnights, then
+// spends some fraction of it; the rest is released, so budget can come back mid-day. Spend lands on
+// the day the job finishes. Pool and key availability are what a ledger would report.
+
+const MAX_HOLD_MS = 1.5 * DAY_MS;
 
 interface Arrival {
   id?: string;
+  apiKey: string;
   estimateMn: number;
   durationMs: number;
+  /** Fraction of the estimate actually spent, in [0, 1]. */
+  spend: number;
 }
 interface Call {
-  /** Offset into the day. The first call of every day is at the reset itself (offset 0). */
   offsetMs: number;
   arrivals: Arrival[];
 }
-type Script = Call[][]; // per day, calls in time order
+type Script = Call[][];
 
-/** Runs the scheduler over a scripted timeline and returns the day index on which each job started. */
-function simulate(cfg: SchedulerConfig, script: Script): Map<string, number> {
-  const base = Date.UTC(2026, 0, 1);
-  const startedOn = new Map<string, number>();
-  const duration = new Map<string, number>();
+interface Outcome {
+  startedAtMs: Map<string, number>;
+  enqueuedAtMs: Map<string, number>;
+  rejected: Set<string>;
+}
+
+const BASE = Date.UTC(2026, 0, 1);
+
+function simulate(cfg: SchedulerConfig, script: Script): Outcome {
+  const startedAtMs = new Map<string, number>();
+  const enqueuedAtMs = new Map<string, number>();
+  const rejected = new Set<string>();
+  const meta = new Map<string, Arrival>();
   let pending: PendingJob[] = [];
-  let inFlight: { estimateMn: number; doneAtMs: number }[] = [];
-  let spentToday = 0;
+  let inFlight: { key: string; estimateMn: number; spentMn: number; doneAtMs: number }[] = [];
   let n = 0;
 
   script.forEach((calls, day) => {
-    spentToday = 0; // the allocation resets
-    const dayStart = base + day * DAY_MS;
+    const dayStart = BASE + day * DAY_MS;
+    let spentToday = 0;
+    const keySpentToday = new Map<string, number>();
     for (const call of calls) {
       const nowMs = dayStart + call.offsetMs;
       for (const a of call.arrivals) {
         const id = a.id ?? `adv${n++}`;
-        duration.set(id, a.durationMs);
-        pending.push({ id, apiKey: "k", estimateMn: a.estimateMn, enqueuedAtMs: nowMs });
+        meta.set(id, a);
+        enqueuedAtMs.set(id, nowMs);
+        pending.push({ id, apiKey: a.apiKey, estimateMn: a.estimateMn, enqueuedAtMs: nowMs });
       }
-      const finished = inFlight.filter((f) => f.doneAtMs <= nowMs);
-      inFlight = inFlight.filter((f) => f.doneAtMs > nowMs);
-      // Spend lands on the day the job finishes; anything finished before today's reset is gone.
-      for (const f of finished) if (f.doneAtMs >= dayStart) spentToday += f.estimateMn;
-      const held = inFlight.reduce((sum, f) => sum + f.estimateMn, 0);
+      for (const f of inFlight.filter((x) => x.doneAtMs <= nowMs && x.doneAtMs >= dayStart)) {
+        spentToday += f.spentMn;
+        keySpentToday.set(f.key, (keySpentToday.get(f.key) ?? 0) + f.spentMn);
+      }
+      inFlight = inFlight.filter((x) => x.doneAtMs > nowMs);
+      const held = inFlight.reduce((s, x) => s + x.estimateMn, 0);
+      const keyAvailableMn: Record<string, number> = {};
+      for (const k of KEYS) {
+        const keyHeld = inFlight.filter((x) => x.key === k).reduce((s, x) => s + x.estimateMn, 0);
+        keyAvailableMn[k] = cfg.keyQuotaMn - (keySpentToday.get(k) ?? 0) - keyHeld;
+      }
 
-      const d = decide(cfg, { nowMs, ingestAvailableMn: cfg.ingestBudgetMn - spentToday - held, keyAvailableMn: {}, pending });
+      const d = decide(cfg, { nowMs, ingestAvailableMn: cfg.ingestBudgetMn - spentToday - held, keyAvailableMn, pending });
       for (const id of d.start) {
-        const job = pending.find((j) => j.id === id)!;
-        startedOn.set(id, day);
-        inFlight.push({ estimateMn: job.estimateMn, doneAtMs: nowMs + duration.get(id)! });
+        const a = meta.get(id)!;
+        startedAtMs.set(id, nowMs);
+        inFlight.push({ key: a.apiKey, estimateMn: a.estimateMn, spentMn: Math.floor(a.estimateMn * a.spend), doneAtMs: nowMs + a.durationMs });
       }
-      pending = pending.filter((j) => !d.start.includes(j.id));
+      for (const r of d.reject) rejected.add(r.id);
+      const gone = new Set([...d.start, ...d.reject.map((r) => r.id)]);
+      pending = pending.filter((j) => !gone.has(j.id));
     }
   });
-  return startedOn;
+  return { startedAtMs, enqueuedAtMs, rejected };
 }
 
-const estimateArb = fc.oneof(fc.integer({ min: 1, max: 30 }), fc.integer({ min: 1, max: BUDGET }), fc.constant(BUDGET));
-const durationArb = fc.integer({ min: 1, max: DAY_MS - 1 });
-const arrivalArb: fc.Arbitrary<Arrival> = fc.record({ estimateMn: estimateArb, durationMs: durationArb });
+const estimateArb = fc.oneof(fc.integer({ min: 1, max: 30 }), fc.integer({ min: 1, max: KEY_QUOTA }), fc.constant(KEY_QUOTA), fc.integer({ min: KEY_QUOTA + 1, max: BUDGET + 100 }));
+const arrivalArb: fc.Arbitrary<Arrival> = fc.record({
+  apiKey: fc.constantFrom(...KEYS),
+  estimateMn: estimateArb,
+  durationMs: fc.oneof(fc.integer({ min: 1, max: DAY_MS - 1 }), fc.integer({ min: 1, max: MAX_HOLD_MS })),
+  spend: fc.oneof(fc.constant(1), fc.double({ min: 0, max: 1, noNaN: true })),
+});
+const callsArb = (minOffset: number) =>
+  fc
+    .array(fc.record({ offsetMs: fc.integer({ min: minOffset, max: DAY_MS - 1 }), arrivals: fc.array(arrivalArb, { maxLength: 4 }) }), { maxLength: 4 })
+    .map((cs) => cs.sort((a, b) => a.offsetMs - b.offsetMs));
 
-/** k older jobs and the target arrive on day 0; an adversary adds fresh jobs before every later decision. */
+const DAYS = 14;
+/**
+ * Day 0: k older jobs at the reset, the target at a random time, then adversary arrivals after it.
+ * Every later day: a call at the reset plus up to four more, each bringing up to four new jobs.
+ */
 const starvationScript = fc
-  .integer({ min: 0, max: 3 })
-  .chain((k) =>
+  .record({
+    older: fc.array(arrivalArb, { maxLength: 2 }),
+    target: arrivalArb.filter((a) => a.estimateMn <= KEY_QUOTA),
+    targetOffsetMs: fc.integer({ min: 1, max: DAY_MS - 2 }),
+  })
+  .chain(({ older, target, targetOffsetMs }) =>
     fc.record({
-      k: fc.constant(k),
-      older: fc.array(arrivalArb, { minLength: k, maxLength: k }),
-      target: arrivalArb,
-      days: fc.array(
-        fc.array(fc.record({ offsetMs: fc.integer({ min: 1, max: DAY_MS - 1 }), arrivals: fc.array(arrivalArb, { maxLength: 6 }) }), { maxLength: 5 }),
-        { minLength: 2 * k + 6, maxLength: 2 * k + 6 },
-      ),
-      resetArrivals: fc.array(fc.array(arrivalArb, { maxLength: 3 }), { minLength: 2 * k + 6, maxLength: 2 * k + 6 }),
+      older: fc.constant(older),
+      target: fc.constant(target),
+      targetOffsetMs: fc.constant(targetOffsetMs),
+      day0: callsArb(targetOffsetMs + 1),
+      later: fc.array(fc.record({ reset: fc.array(arrivalArb, { maxLength: 3 }), calls: callsArb(1) }), { minLength: DAYS - 1, maxLength: DAYS - 1 }),
     }),
   )
-  .map(({ k, older, target, days, resetArrivals }) => {
-    const script: Script = days.map((calls, day) => [
-      {
-        offsetMs: 0,
-        arrivals:
-          day === 0
-            ? [...older.map((o, i) => ({ ...o, id: `older${i}` })), { ...target, id: "target" }]
-            : resetArrivals[day]!,
-      },
-      ...calls.slice().sort((a, b) => a.offsetMs - b.offsetMs),
-    ]);
-    return { k, script };
-  });
+  .map(({ older, target, targetOffsetMs, day0, later }): Script => [
+    [
+      { offsetMs: 0, arrivals: older.map((o, i) => ({ ...o, id: `older${i}` })) },
+      { offsetMs: targetOffsetMs, arrivals: [{ ...target, id: "target" }] },
+      ...day0,
+    ],
+    ...later.map((d) => [{ offsetMs: 0, arrivals: d.reset }, ...d.calls]),
+  ]);
+
+/**
+ * Why the bound holds. Let B be when the target starts holding back others: its enqueue time under
+ * fifo, enqueue + blockingAgeMs under sjf-aging. From B on, while the target waits, every decision
+ * either starts a job ordered before it (there are finitely many: the jobs enqueued earlier) or holds
+ * back the jobs behind it, globally or for its key. Once nothing new can start, every hold drains
+ * within MAX_HOLD_MS and the next reset gives a whole budget and a whole key quota, so the job at the
+ * head starts. Each job ordered before the target can cost at most one such cycle, and the target's
+ * own key-then-pool transition at most one more: B + (older + 2) * (MAX_HOLD_MS + DAY_MS).
+ */
+function boundFor(cfg: SchedulerConfig, out: Outcome): number {
+  const enq = out.enqueuedAtMs.get("target")!;
+  const older = [...out.enqueuedAtMs].filter(([id, t]) => id !== "target" && !out.rejected.has(id) && (t < enq || (t === enq && id < "target"))).length;
+  const b = cfg.policy === "fifo" ? enq : enq + cfg.blockingAgeMs;
+  return b + (older + 2) * (MAX_HOLD_MS + DAY_MS);
+}
 
 describe("scheduler: starvation", () => {
-  it("every job that fits a day's budget starts within a bounded number of days, under both policies", () => {
-    // Older jobs can each hold budget across one midnight before the target's turn: 2 days per older job, plus slack.
+  it("a job that can fit starts within a bound set by the jobs ahead of it and the longest hold, under both policies", () => {
+    let worst = 0;
     fc.assert(
-      fc.property(policies, starvationScript, (cfg, { k, script }) => {
-        const startedOn = simulate(cfg, script);
-        expect(startedOn.get("target"), `target never started in ${script.length} days`).toBeDefined();
-        expect(startedOn.get("target")!).toBeLessThanOrEqual(2 * k + 5);
+      fc.property(policies, starvationScript, (cfg, script) => {
+        const out = simulate(cfg, script);
+        const bound = boundFor(cfg, out);
+        expect(bound, "script must outlast the bound").toBeLessThanOrEqual(BASE + DAYS * DAY_MS);
+        const started = out.startedAtMs.get("target");
+        expect(started, "target never started").toBeDefined();
+        expect(started!).toBeLessThanOrEqual(bound);
+        const enq = out.enqueuedAtMs.get("target")!;
+        worst = Math.max(worst, (started! - enq) / (bound - enq));
       }),
       { numRuns: 400 },
     );
+    expect(worst, "the generator produced at least one real wait").toBeGreaterThan(0);
   });
 
   // One small job started late each evening keeps a hold across every midnight, so a job that needs
-  // the whole day's budget never sees it whole.
-  const eveningTrickle = (days: number): Script =>
+  // a whole day's budget (or a whole key quota) never sees it whole unless something holds the trickle back.
+  const eveningTrickle = (days: number, key: string, target: number): Script =>
     Array.from({ length: days }, (_, day) => [
-      { offsetMs: 0, arrivals: day === 0 ? [{ id: "first", estimateMn: 1, durationMs: 23.5 * HOUR_MS }] : [] },
-      { offsetMs: 12 * HOUR_MS, arrivals: day === 0 ? [{ id: "target", estimateMn: BUDGET, durationMs: HOUR_MS }] : [] },
-      { offsetMs: 23 * HOUR_MS, arrivals: [{ estimateMn: 1, durationMs: 2 * HOUR_MS }] },
+      { offsetMs: 0, arrivals: day === 0 ? [{ id: "first", apiKey: key, estimateMn: 1, durationMs: 23.5 * HOUR_MS, spend: 1 }] : [] },
+      { offsetMs: 12 * HOUR_MS, arrivals: day === 0 ? [{ id: "target", apiKey: "k0", estimateMn: target, durationMs: HOUR_MS, spend: 1 }] : [] },
+      { offsetMs: 23 * HOUR_MS, arrivals: [{ apiKey: key, estimateMn: 1, durationMs: 2 * HOUR_MS, spend: 1 }] },
     ]);
+  const agingOnly: SchedulerConfig = { ...sjf, blockingAgeMs: Number.POSITIVE_INFINITY };
+  const wholeDay: SchedulerConfig = { ...sjf, keyQuotaMn: BUDGET };
 
-  it("the blocking rule is what prevents starvation: with it the target starts on day 2", () => {
-    expect(simulate(sjf, eveningTrickle(30)).get("target")).toBe(2);
+  it("pool: with the blocking rule a whole-budget job starts on day 2; fifo on day 1", () => {
+    expect(simulate(wholeDay, eveningTrickle(30, "k1", BUDGET)).startedAtMs.has("target")).toBe(true);
+    expect(dayOf(simulate(wholeDay, eveningTrickle(30, "k1", BUDGET)), "target")).toBe(2);
+    expect(dayOf(simulate({ ...wholeDay, policy: "fifo" }, eveningTrickle(30, "k1", BUDGET)), "target")).toBe(1);
   });
 
-  it("fifo is not starved by the same trickle: its head of line blocks, and the target starts on day 1", () => {
-    expect(simulate(fifo, eveningTrickle(30)).get("target")).toBe(1);
+  it("pool: without the blocking rule, aging alone leaves the same job waiting after 30 days", () => {
+    expect(simulate({ ...agingOnly, keyQuotaMn: BUDGET }, eveningTrickle(30, "k1", BUDGET)).startedAtMs.has("target")).toBe(false);
   });
 
-  it("without the blocking rule, aging alone leaves the same target waiting after 30 days", () => {
-    const agingOnly: SchedulerConfig = { ...sjf, blockingAgeMs: Number.POSITIVE_INFINITY };
-    expect(simulate(agingOnly, eveningTrickle(30)).has("target")).toBe(false);
+  it("key quota: a whole-quota job behind a same-key trickle starts on day 2; fifo on day 1 (review I2)", () => {
+    expect(dayOf(simulate(sjf, eveningTrickle(30, "k0", KEY_QUOTA)), "target")).toBe(2);
+    expect(dayOf(simulate(fifo, eveningTrickle(30, "k0", KEY_QUOTA)), "target")).toBe(1);
+  });
+
+  it("key quota: without the blocking rule the same job waits forever", () => {
+    expect(simulate(agingOnly, eveningTrickle(30, "k0", KEY_QUOTA)).startedAtMs.has("target")).toBe(false);
   });
 });
+
+function dayOf(out: Outcome, id: string): number | undefined {
+  const t = out.startedAtMs.get(id);
+  return t === undefined ? undefined : Math.floor((t - BASE) / DAY_MS);
+}

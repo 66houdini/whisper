@@ -8,7 +8,12 @@
  * Attempt against that reservation. A returning call commits its actual cost; a call that never
  * returns is charged at its estimate after a timeout, and its retry is a new attempt that is charged
  * again. Neuron spend is not idempotent, so the ledger never treats a retry as free.
+ *
+ * Every id-keyed operation is idempotent, including across day rollover: finished reservations and
+ * attempts are kept as tombstones for `tombstoneDays` after they close, so a step replayed after
+ * midnight is recognised. A replay older than that is not; callers must not replay beyond it.
  */
+import { DAY_MS, utcDay } from "./clock";
 
 export type Pool = "ingest" | "query";
 
@@ -23,6 +28,8 @@ export interface LedgerConfig {
   keyQuotaMn: number;
   /** An attempt still open this long after it started is presumed spent. */
   attemptTimeoutMs: number;
+  /** Days a finished reservation or attempt is kept after it closes, so late replays stay idempotent. */
+  tombstoneDays: number;
 }
 
 export const DEFAULT_LEDGER_CONFIG: LedgerConfig = {
@@ -31,6 +38,8 @@ export const DEFAULT_LEDGER_CONFIG: LedgerConfig = {
   queryReserveMn: 2_000_000,
   keyQuotaMn: 3_850_000,
   attemptTimeoutMs: 900_000,
+  // Matches the 3-day retention of completed Workflow instances on the Free plan.
+  tombstoneDays: 3,
 };
 
 export interface Reservation {
@@ -47,9 +56,11 @@ export interface Reservation {
   beyondHoldMn: number;
   /** Returned to the pool on release. */
   releasedMn: number;
-  /** Extension ids already applied, so a replayed extend is a no-op. */
-  extensions: readonly string[];
+  /** Extensions already applied (id and amount), so a replayed extend is a no-op. */
+  extensions: readonly { id: string; extraMn: number }[];
   status: "open" | "released";
+  /** UTC day it was released, or null while open. */
+  closedOn: string | null;
 }
 
 export interface Attempt {
@@ -63,6 +74,8 @@ export interface Attempt {
   /** "presumed": no response within the timeout, charged at its estimate. */
   status: "open" | "committed" | "presumed";
   chargedMn: number;
+  /** UTC day it was last committed or presumed, or null while open. */
+  closedOn: string | null;
 }
 
 export interface LedgerState {
@@ -70,7 +83,12 @@ export interface LedgerState {
   day: string;
   /** Spend recorded against today's allocation. */
   committedMn: Record<Pool, number>;
-  /** Today's spend that no hold covered. The safety margin exists to absorb this. */
+  /**
+   * Today's spend that no hold covered. The safety margin exists to absorb this; it is shared by
+   * both pools, so a query overrun eats into the margin ingestion also relies on. This differs from
+   * a commit's `overrunMn` result (actual minus estimate): spend over an attempt's estimate lands
+   * here only once the reservation's whole hold is used up.
+   */
   overrunMn: number;
   keyCommittedMn: Record<string, number>;
   reservations: Record<string, Reservation>;
@@ -87,7 +105,9 @@ export type Refusal =
   | "unknown_reservation"
   | "unknown_attempt"
   | "insufficient_hold"
-  | "open_attempts";
+  | "open_attempts"
+  /** The id exists with different parameters: a bug or an id collision, never a replay. */
+  | "conflict";
 
 export type Ok<T = object> = ({ ok: true; replay: boolean } & T) | { ok: false; reason: Refusal };
 
@@ -140,6 +160,10 @@ export function isOverCap(cfg: LedgerConfig, state: LedgerState): boolean {
   return committedTotalMn(state) > cfg.capMn;
 }
 
+function sumExtensions(r: Reservation): number {
+  return r.extensions.reduce((n, e) => n + e.extraMn, 0);
+}
+
 function putReservation(state: LedgerState, r: Reservation): LedgerState {
   return { ...state, reservations: { ...state.reservations, [r.id]: r } };
 }
@@ -185,8 +209,13 @@ export function reserve(
 ): Outcome<Ok> {
   assertMn("amountMn", a.amountMn);
   const existing = state.reservations[a.id];
-  if (existing) return existing.status === "released" ? refuse(state, "released") : { state, result: { ok: true, replay: true } };
-  if (a.amountMn > poolBudgetMn(cfg, a.pool)) return refuse(state, "exceeds_daily_budget");
+  if (existing) {
+    if (existing.status === "released") return refuse(state, "released");
+    const same = existing.pool === a.pool && existing.apiKey === a.apiKey && existing.grantedMn - sumExtensions(existing) === a.amountMn;
+    return same ? { state, result: { ok: true, replay: true } } : refuse(state, "conflict");
+  }
+  // Could never be admitted, even on an empty day: refuse outright rather than defer forever.
+  if (a.amountMn > Math.min(poolBudgetMn(cfg, a.pool), cfg.keyQuotaMn)) return refuse(state, "exceeds_daily_budget");
   const no = admission(cfg, state, a.pool, a.apiKey, a.amountMn);
   if (no) return refuse(state, no);
   const r: Reservation = {
@@ -200,6 +229,7 @@ export function reserve(
     releasedMn: 0,
     extensions: [],
     status: "open",
+    closedOn: null,
   };
   return { state: putReservation(state, r), result: { ok: true, replay: false } };
 }
@@ -214,14 +244,15 @@ export function extend(
   const r = state.reservations[a.id];
   if (!r) return refuse(state, "unknown_reservation");
   if (r.status === "released") return refuse(state, "released");
-  if (r.extensions.includes(a.extensionId)) return { state, result: { ok: true, replay: true } };
+  const prior = r.extensions.find((e) => e.id === a.extensionId);
+  if (prior) return prior.extraMn === a.extraMn ? { state, result: { ok: true, replay: true } } : refuse(state, "conflict");
   const no = admission(cfg, state, r.pool, r.apiKey, a.extraMn);
   if (no) return refuse(state, no);
   const next: Reservation = {
     ...r,
     grantedMn: r.grantedMn + a.extraMn,
     heldMn: r.heldMn + a.extraMn,
-    extensions: [...r.extensions, a.extensionId],
+    extensions: [...r.extensions, { id: a.extensionId, extraMn: a.extraMn }],
   };
   return { state: putReservation(state, next), result: { ok: true, replay: false } };
 }
@@ -235,7 +266,16 @@ export function beginAttempt(
   void cfg;
   assertMn("estimateMn", a.estimateMn);
   assertTime("nowMs", a.nowMs);
-  if (state.attempts[a.attemptId]) return { state, result: { ok: true, replay: true } };
+  const prior = state.attempts[a.attemptId];
+  if (prior) {
+    const same =
+      prior.reservationId === a.reservationId &&
+      prior.model === a.model &&
+      prior.step === a.step &&
+      prior.attemptNo === a.attemptNo &&
+      prior.estimateMn === a.estimateMn;
+    return same ? { state, result: { ok: true, replay: true } } : refuse(state, "conflict");
+  }
   const r = state.reservations[a.reservationId];
   if (!r) return refuse(state, "unknown_reservation");
   if (r.status === "released") return refuse(state, "released");
@@ -252,6 +292,7 @@ export function beginAttempt(
     startedAtMs: a.nowMs,
     status: "open",
     chargedMn: 0,
+    closedOn: null,
   };
   return { state: putAttempt(state, attempt), result: { ok: true, replay: false } };
 }
@@ -278,12 +319,16 @@ export function commitAttempt(
   const charged = Math.max(attempt.chargedMn, a.actualMn);
   const charging = charge(state, r, charged - attempt.chargedMn);
   return {
-    state: putAttempt(charging, { ...attempt, status: "committed", chargedMn: charged }),
+    state: putAttempt(charging, { ...attempt, status: "committed", chargedMn: charged, closedOn: state.day }),
     result: { ok: true, replay: false, overrunMn: Math.max(0, charged - attempt.estimateMn) },
   };
 }
 
-/** Charges every attempt that has been open for the timeout at its estimate: a lost call is presumed billed. */
+/**
+ * Charges every attempt that has been open for the timeout at its estimate: a lost call is presumed
+ * billed. The charge lands on the ledger's current day, so an attempt open across midnight is charged
+ * to the new day if rollover runs first. Callers should roll over before expiring.
+ */
 export function expireAttempts(cfg: LedgerConfig, state: LedgerState, nowMs: number): Outcome<{ presumed: string[] }> {
   assertTime("nowMs", nowMs);
   const presumed: string[] = [];
@@ -293,7 +338,7 @@ export function expireAttempts(cfg: LedgerConfig, state: LedgerState, nowMs: num
     if (!attempt || attempt.status !== "open" || attempt.startedAtMs + cfg.attemptTimeoutMs > nowMs) continue;
     const r = next.reservations[attempt.reservationId];
     if (!r) continue;
-    next = putAttempt(charge(next, r, attempt.estimateMn), { ...attempt, status: "presumed", chargedMn: attempt.estimateMn });
+    next = putAttempt(charge(next, r, attempt.estimateMn), { ...attempt, status: "presumed", chargedMn: attempt.estimateMn, closedOn: next.day });
     presumed.push(id);
   }
   return { state: next, result: { presumed } };
@@ -308,7 +353,7 @@ export function release(cfg: LedgerConfig, state: LedgerState, a: { id: string }
   for (const o of Object.values(state.attempts)) if (o.reservationId === r.id && o.status === "open") return refuse(state, "open_attempts");
   const releasedMn = r.heldMn;
   return {
-    state: putReservation(state, { ...r, heldMn: 0, releasedMn: r.releasedMn + releasedMn, status: "released" }),
+    state: putReservation(state, { ...r, heldMn: 0, releasedMn: r.releasedMn + releasedMn, status: "released", closedOn: state.day }),
     result: { ok: true, replay: false, releasedMn },
   };
 }
@@ -316,14 +361,19 @@ export function release(cfg: LedgerConfig, state: LedgerState, a: { id: string }
 /**
  * Starts a new UTC day. Spend totals reset with the allocation. Reservations still open keep
  * their holds, because what they have yet to spend will land on the new day. Finished
- * reservations and attempts are dropped. A day that is not later than the current one is a no-op.
+ * reservations and attempts are kept as tombstones until `tombstoneDays` after they closed, then
+ * dropped. A day that is not later than the current one is a no-op.
  */
 export function rollover(cfg: LedgerConfig, state: LedgerState, day: string): LedgerState {
-  void cfg;
   if (day <= state.day) return state;
-  const reservations: Record<string, Reservation> = {};
-  for (const r of Object.values(state.reservations)) if (r.status === "open") reservations[r.id] = r;
+  const cutoff = utcDay(Date.parse(day) - cfg.tombstoneDays * DAY_MS);
+  const keep = (closedOn: string | null) => closedOn === null || closedOn >= cutoff;
   const attempts: Record<string, Attempt> = {};
-  for (const a of Object.values(state.attempts)) if (a.status === "open" && reservations[a.reservationId]) attempts[a.id] = a;
+  for (const a of Object.values(state.attempts)) if (keep(a.closedOn)) attempts[a.id] = a;
+  // A reservation lives as long as its last attempt: a late commit can close an attempt days after
+  // its reservation was released, and dropping the reservation first would free the attempt id.
+  const anchored = new Set(Object.values(attempts).map((a) => a.reservationId));
+  const reservations: Record<string, Reservation> = {};
+  for (const r of Object.values(state.reservations)) if (keep(r.closedOn) || anchored.has(r.id)) reservations[r.id] = r;
   return { day, committedMn: { ingest: 0, query: 0 }, overrunMn: 0, keyCommittedMn: {}, reservations, attempts };
 }

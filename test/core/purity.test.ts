@@ -16,7 +16,7 @@ describe("src/core purity", () => {
 
   for (const [path, text] of Object.entries(sources)) {
     it(`${path} has no ambient time, randomness or Cloudflare imports`, () => {
-      expect(text).not.toMatch(/Date\.now|Math\.random|cloudflare/);
+      expect(text).not.toMatch(/Date\.now|new Date\(\)|performance\.now|Math\.random|crypto\.|cloudflare/);
     });
   }
 });

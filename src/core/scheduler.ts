@@ -5,6 +5,7 @@
  * becomes a deferral. Nothing here retries; a deferred job waits for the next UTC reset.
  */
 import { HOUR_MS, nextUtcResetMs } from "./clock";
+import { DEFAULT_LEDGER_CONFIG, poolBudgetMn } from "./ledger-math";
 
 export type PolicyName = "sjf-aging" | "fifo";
 
@@ -20,17 +21,23 @@ export interface SchedulerConfig {
   policy: PolicyName;
   /** sjf-aging: milli-Neurons taken off a job's cost, for ordering, per hour it has waited. */
   agingMnPerHour: number;
-  /** sjf-aging: a job that has waited this long goes to the front and, if it does not fit, holds back everything behind it. */
+  /**
+   * sjf-aging: a job that has waited this long goes to the front. If the pool cannot cover it, it
+   * holds back every job behind it; if only its key quota cannot, it holds back later jobs of that key.
+   */
   blockingAgeMs: number;
   /** A whole day's ingestion budget. A job estimated above it can never run. */
   ingestBudgetMn: number;
+  /** One API key's whole daily quota. A job estimated above it can never run either. */
+  keyQuotaMn: number;
 }
 
 export const DEFAULT_SCHEDULER_CONFIG: SchedulerConfig = {
   policy: "sjf-aging",
   agingMnPerHour: 100_000,
   blockingAgeMs: 86_400_000,
-  ingestBudgetMn: 7_700_000,
+  ingestBudgetMn: poolBudgetMn(DEFAULT_LEDGER_CONFIG, "ingest"),
+  keyQuotaMn: DEFAULT_LEDGER_CONFIG.keyQuotaMn,
 };
 
 export interface SchedulerInput {
@@ -47,6 +54,7 @@ export type DeferReason = "insufficient_budget" | "key_quota" | "blocked_by_olde
 export interface Decision {
   /** Job ids to start now, in order. Their estimates fit the available budget together. */
   start: string[];
+  /** eligibleAfterMs is the next reset: advisory, not a lower bound (a release can free budget sooner). */
   defer: { id: string; reason: DeferReason; eligibleAfterMs: number }[];
   reject: { id: string; reason: "exceeds_daily_budget" }[];
 }
@@ -99,14 +107,18 @@ export function decide(cfg: SchedulerConfig, input: SchedulerInput): Decision {
   const keyAvailable = (key: string): number => keyLeft.get(key) ?? input.keyAvailableMn[key] ?? Number.POSITIVE_INFINITY;
   let remaining = input.ingestAvailableMn;
   let blocked = false;
+  const blockedKeys = new Set<string>();
+  const ceiling = Math.min(cfg.ingestBudgetMn, cfg.keyQuotaMn);
 
   for (const job of orderJobs(cfg, unique, input.nowMs)) {
-    if (job.estimateMn > cfg.ingestBudgetMn) {
+    if (job.estimateMn > ceiling) {
       decision.reject.push({ id: job.id, reason: "exceeds_daily_budget" });
-    } else if (blocked) {
+    } else if (blocked || blockedKeys.has(job.apiKey)) {
       decision.defer.push({ id: job.id, reason: "blocked_by_older_job", eligibleAfterMs });
     } else if (keyAvailable(job.apiKey) < job.estimateMn) {
       decision.defer.push({ id: job.id, reason: "key_quota", eligibleAfterMs });
+      // Without this, newer jobs of the same key could keep its quota held across every midnight.
+      if (cfg.policy === "fifo" || isBlocking(cfg, job, input.nowMs)) blockedKeys.add(job.apiKey);
     } else if (job.estimateMn <= remaining) {
       decision.start.push(job.id);
       remaining -= job.estimateMn;
