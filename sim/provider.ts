@@ -1,0 +1,85 @@
+/**
+ * A mock Workers AI. Its meter is the ground truth for spend: it counts everything billed,
+ * including calls whose response was lost, and like the real Free plan it refuses any call that
+ * would pass the day's allocation.
+ */
+import type { AudioChunk, Word } from "../src/core/chunking";
+import { utcDay } from "../src/core/clock";
+import type { IngestConfig } from "../src/core/ingest";
+import { ModelError, type ModelClient } from "../src/core/ports";
+import { costMn, type PricingTable } from "../src/core/pricing";
+import type { Rng } from "../src/core/prng";
+import type { Faults } from "./faults";
+import type { SimLoop } from "./loop";
+
+/** Words every 0.5 s, named by absolute half-second, so a word heard in two overlapping chunks matches. */
+export function syntheticWords(chunk: AudioChunk): Word[] {
+  const out: Word[] = [];
+  for (let t = 0; t + 0.4 <= chunk.durationSec; t += 0.5) {
+    const abs = Math.round((chunk.startSec + t) * 2);
+    out.push({ word: abs % 23 === 22 ? `w${abs}.` : `w${abs}`, start: t, end: t + 0.4 });
+  }
+  return out;
+}
+
+export class MockProvider implements ModelClient {
+  readonly meterMn = new Map<string, number>();
+  readonly billedByJob = new Map<string, number>();
+  readonly callsByJob = new Map<string, number>();
+  refusals = 0;
+  /** Called before every model call; the simulator checks admission here. */
+  onCall?: (jobId: string) => Promise<void>;
+
+  constructor(
+    private readonly loop: SimLoop,
+    private readonly rng: Rng,
+    private readonly faults: Faults,
+    private readonly opts: { capMn: number; pricing: PricingTable; models: IngestConfig["models"] },
+  ) {}
+
+  /** Runs a call: latency, transient failure, the allocation check, billing, then maybe a lost response. */
+  private async bill<T>(jobId: string, latencyMs: number, costOfCall: number, result: () => T): Promise<T> {
+    this.callsByJob.set(jobId, (this.callsByJob.get(jobId) ?? 0) + 1);
+    await this.onCall?.(jobId);
+    await this.loop.sleep(latencyMs);
+    if (this.faults.roll("modelTransient")) throw new ModelError("transient", "no", "upstream 503");
+    const day = utcDay(this.loop.nowMs());
+    const used = this.meterMn.get(day) ?? 0;
+    if (used + costOfCall > this.opts.capMn) {
+      this.refusals++;
+      throw new ModelError("budget_exhausted", "no", "daily free allocation exceeded");
+    }
+    this.meterMn.set(day, used + costOfCall);
+    this.billedByJob.set(jobId, (this.billedByJob.get(jobId) ?? 0) + costOfCall);
+    if (this.faults.roll("modelLostResponse")) throw new ModelError("transient", "unknown", "connection reset after request was sent");
+    return result();
+  }
+
+  async transcribe(req: { jobId: string; audioKey: string; chunk: AudioChunk }): Promise<{ words: Word[]; neurons: number }> {
+    const cost = costMn(this.opts.pricing, this.opts.models.transcribe, { kind: "audio", seconds: req.chunk.durationSec });
+    return this.bill(req.jobId, this.rng.int(3_000, 15_000), cost, () => ({ words: syntheticWords(req.chunk), neurons: cost / 1000 }));
+  }
+
+  async complete(req: { jobId: string; system: string; user: string; maxTokens: number }) {
+    // Actual tokens stay inside the bounds the ingest step estimated with (chars / 3, maxTokens).
+    const inputTokens = Math.ceil((req.system.length + req.user.length) / 4);
+    const outputTokens = this.rng.int(Math.min(20, req.maxTokens), Math.min(req.maxTokens, 120));
+    const cost = costMn(this.opts.pricing, this.opts.models.llm, { kind: "tokens", inputTokens, outputTokens });
+    const garbage = this.rng.chance(0.05);
+    return this.bill(req.jobId, this.rng.int(200, 2_000), cost, () => ({
+      text: garbage ? "Sorry, I can't help with that." : JSON.stringify({ title: `Recording ${req.jobId.slice(2, 10)}`, summary: req.user.slice(0, 200) }),
+      inputTokens,
+      outputTokens,
+      neurons: cost / 1000,
+    }));
+  }
+
+  async embed(req: { jobId: string; texts: string[] }) {
+    const inputTokens = Math.ceil(req.texts.join("").length / 4);
+    const cost = costMn(this.opts.pricing, this.opts.models.embed, { kind: "tokens", inputTokens, outputTokens: 0 });
+    return this.bill(req.jobId, this.rng.int(200, 2_000), cost, () => ({
+      vectors: req.texts.map((t) => [t.length, t.charCodeAt(0) || 0, 1]),
+      inputTokens,
+    }));
+  }
+}

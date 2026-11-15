@@ -1,0 +1,107 @@
+/**
+ * Emulates the Cloudflare Workflows semantics the ingest steps depend on: a step's result is
+ * checkpointed once it returns; an instance that dies restarts from the beginning and replays
+ * checkpointed steps without running them; RetryableError retries a step after a delay; a step
+ * result over 1 MiB and more than `stepLimit` steps are errors.
+ */
+import { RetryableError, StepFailedError, type StepRunner } from "../src/core/ports";
+import type { Faults } from "./faults";
+import type { SimLoop } from "./loop";
+
+/** The instance died (the isolate was evicted, the machine went away). Never caught by step code. */
+export class InstanceCrash extends Error {
+  constructor() {
+    super("instance crashed");
+    this.name = "InstanceCrash";
+  }
+}
+
+/** An error of the instance itself, not of one step: the instance stops with status "errored". */
+class InstanceError extends Error {}
+
+const MAX_STEP_RESULT_BYTES = 1_048_576;
+
+export interface Instance {
+  status: "running" | "complete" | "errored";
+  steps: number;
+  restarts: number;
+  checkpoints: Map<string, string>;
+  error?: string;
+}
+
+export interface WorkflowOptions {
+  stepRetries: number;
+  retryDelayMs: number;
+  restartDelayMs: number;
+  stepLimit: number;
+}
+
+export class WorkflowEmulator {
+  readonly instances = new Map<string, Instance>();
+
+  constructor(
+    private readonly loop: SimLoop,
+    private readonly faults: Faults,
+    private readonly opts: WorkflowOptions,
+  ) {}
+
+  async create(instanceId: string, body: (step: StepRunner) => Promise<unknown>): Promise<void> {
+    if (this.instances.has(instanceId)) return;
+    const inst: Instance = { status: "running", steps: 0, restarts: 0, checkpoints: new Map() };
+    this.instances.set(instanceId, inst);
+    this.start(instanceId, inst, body);
+  }
+
+  private start(id: string, inst: Instance, body: (step: StepRunner) => Promise<unknown>): void {
+    this.loop.spawn(`wf ${id}${inst.restarts ? ` restart ${inst.restarts}` : ""}`, async () => {
+      try {
+        await body(this.runner(inst));
+        inst.status = "complete";
+      } catch (e) {
+        if (e instanceof InstanceCrash) {
+          inst.restarts++;
+          this.loop.at(this.loop.nowMs() + this.opts.restartDelayMs, `wf ${id} scheduled restart`, () => this.start(id, inst, body));
+          return;
+        }
+        inst.status = "errored";
+        inst.error = e instanceof Error ? e.message : String(e);
+      }
+    });
+  }
+
+  private runner(inst: Instance): StepRunner {
+    const { loop, faults, opts } = this;
+    return {
+      async do<T>(name: string, fn: () => Promise<T>): Promise<T> {
+        const saved = inst.checkpoints.get(name);
+        if (saved !== undefined) return JSON.parse(saved) as T;
+        if (inst.steps >= opts.stepLimit) throw new InstanceError(`step limit of ${opts.stepLimit} exceeded at ${name}`);
+        inst.steps++;
+        for (let attempt = 0; ; attempt++) {
+          let r: T;
+          try {
+            r = await fn();
+          } catch (e) {
+            if (e instanceof InstanceCrash) throw e;
+            if (e instanceof RetryableError && attempt < opts.stepRetries) {
+              await loop.sleep(opts.retryDelayMs);
+              continue;
+            }
+            throw new StepFailedError(name, e instanceof Error ? e.message : String(e));
+          }
+          const json = JSON.stringify(r ?? null);
+          if (json.length > MAX_STEP_RESULT_BYTES) throw new StepFailedError(name, `step result of ${json.length} bytes exceeds 1 MiB`);
+          if (faults.roll("crashBeforeCheckpoint")) throw new InstanceCrash();
+          inst.checkpoints.set(name, json);
+          if (faults.roll("crashAfterCheckpoint")) throw new InstanceCrash();
+          return JSON.parse(json) as T;
+        }
+      },
+      async sleepUntil(name: string, atMs: number): Promise<void> {
+        if (inst.checkpoints.has(name)) return;
+        await loop.sleep(Math.max(0, atMs - loop.nowMs()));
+        inst.checkpoints.set(name, "null");
+      },
+    };
+  }
+}

@@ -1,0 +1,74 @@
+/** Seeded fault injection. Every decision to inject a fault is drawn here and counted. */
+import type { Rng } from "../src/core/prng";
+
+export interface FaultRates {
+  /** A queue message is delivered a second time. */
+  queueDuplicate: number;
+  /** Extra delivery delay, uniform in [0, max]: produces reordering. */
+  queueDelayMaxMs: number;
+  /** A step's function ran (side effects happened) but the instance died before the checkpoint. */
+  crashBeforeCheckpoint: number;
+  /** The instance died just after a checkpoint. */
+  crashAfterCheckpoint: number;
+  /** A model call fails before anything is billed. */
+  modelTransient: number;
+  /** A model call is billed, but the response never arrives. */
+  modelLostResponse: number;
+  /** A vector write becomes readable after a delay, uniform in [0, max]. */
+  vectorVisibilityMaxMs: number;
+  /** A vector write never becomes readable. */
+  vectorNeverVisible: number;
+}
+
+export type FaultKind = "queueDuplicate" | "crashBeforeCheckpoint" | "crashAfterCheckpoint" | "modelTransient" | "modelLostResponse" | "vectorNeverVisible";
+export type DelayKind = "queueDelayMaxMs" | "vectorVisibilityMaxMs";
+
+export const DEFAULT_FAULTS: FaultRates = {
+  queueDuplicate: 0.1,
+  queueDelayMaxMs: 30 * 60_000,
+  crashBeforeCheckpoint: 0.02,
+  crashAfterCheckpoint: 0.02,
+  modelTransient: 0.03,
+  modelLostResponse: 0.03,
+  vectorVisibilityMaxMs: 10 * 60_000,
+  vectorNeverVisible: 0,
+};
+
+export const NO_FAULTS: FaultRates = {
+  queueDuplicate: 0,
+  queueDelayMaxMs: 0,
+  crashBeforeCheckpoint: 0,
+  crashAfterCheckpoint: 0,
+  modelTransient: 0,
+  modelLostResponse: 0,
+  vectorVisibilityMaxMs: 0,
+  vectorNeverVisible: 0,
+};
+
+export class Faults {
+  readonly fired: Record<string, number> = {};
+  private readonly seen: Record<string, number> = {};
+
+  /** `override(kind, n)` can force the n-th opportunity of a kind (1-based); tests use it to place faults exactly. */
+  constructor(
+    private readonly rng: Rng,
+    private readonly rates: FaultRates,
+    private readonly override?: (kind: FaultKind, n: number) => boolean | undefined,
+  ) {}
+
+  roll(kind: FaultKind): boolean {
+    const n = (this.seen[kind] = (this.seen[kind] ?? 0) + 1);
+    const forced = this.override?.(kind, n);
+    const hit = forced ?? (this.rates[kind] > 0 && this.rng.next() < this.rates[kind]);
+    if (hit) this.fired[kind] = (this.fired[kind] ?? 0) + 1;
+    return hit;
+  }
+
+  delayMs(kind: DelayKind): number {
+    const max = this.rates[kind];
+    if (max <= 0) return 0;
+    const d = this.rng.int(0, max);
+    if (d > 0) this.fired[kind] = (this.fired[kind] ?? 0) + 1;
+    return d;
+  }
+}
