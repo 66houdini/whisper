@@ -118,7 +118,8 @@ ledger, workflow) is a wrapper around these.
   day's ingestion budget and one key's daily quota. With the default estimate (about
   68 Neurons per audio-minute) that is **56 minutes of audio per job** under the key
   quota, and 113 minutes under the pool. (Corrected: an earlier version said 2.5
-  hours and ignored the key quota.)
+  hours and ignored the key quota.) **Owner decision, 2026-11-15:** keep the key
+  quota at 50 %; evaluation audio in M7 is chosen with each file under 56 minutes.
 - **Job estimate.** Transcription from exact chunk durations (overlap included);
   cleanup and embedding from assumed words-per-minute and tokens-per-word, times a
   safety factor. Defaults: 170 wpm, 1.4 tokens per word, factor 1.15. All are
