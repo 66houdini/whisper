@@ -1,0 +1,90 @@
+/**
+ * The small interfaces that stand between core logic and Cloudflare. M3 implements them over
+ * Workers AI, Vectorize, R2/DO and D1; the simulator implements them in memory.
+ */
+import type { AudioChunk, Word } from "./chunking";
+import type { Job, JobState } from "./job-state";
+import type { LedgerState, Ok, Pool } from "./ledger-math";
+
+export type { Clock } from "./clock";
+
+export type ModelErrorKind = "budget_exhausted" | "invalid_input" | "transient";
+
+/**
+ * A failed model call. `billed` is what the caller can know: "no" when the provider refused before
+ * running the model, "unknown" when the call may have run (a timeout, a lost response). An
+ * "unknown" attempt is left open in the ledger and presumed spent after the timeout.
+ */
+export class ModelError extends Error {
+  constructor(
+    readonly kind: ModelErrorKind,
+    readonly billed: "no" | "unknown",
+    message: string,
+  ) {
+    super(message);
+    this.name = "ModelError";
+  }
+}
+
+export interface ModelClient {
+  /** Words are relative to the chunk's start; the caller offsets them. */
+  transcribe(req: { jobId: string; audioKey: string; chunk: AudioChunk }): Promise<{ words: Word[]; neurons: number }>;
+  complete(req: { jobId: string; system: string; user: string; maxTokens: number }): Promise<{ text: string; inputTokens: number; outputTokens: number; neurons: number }>;
+  embed(req: { jobId: string; texts: string[] }): Promise<{ vectors: number[][]; inputTokens: number }>;
+}
+
+export interface VectorRecord {
+  id: string;
+  values: number[];
+  metadata: { jobId: string; chunkIndex: number; startSec: number; endSec: number; text: string };
+}
+
+/** Writes may become visible to reads only after a delay, as in Vectorize. */
+export interface VectorStore {
+  upsert(vectors: VectorRecord[]): Promise<void>;
+  getByIds(ids: string[]): Promise<VectorRecord[]>;
+}
+
+export interface ObjectStore {
+  put(key: string, value: string): Promise<void>;
+  get(key: string): Promise<string | null>;
+}
+
+export interface JobStore {
+  get(id: string): Promise<Job | null>;
+  put(job: Job): Promise<void>;
+  byContentHash(hash: string): Promise<Job | null>;
+  /** Ordered by enqueuedAtMs, then id. */
+  listByState(states: readonly JobState[]): Promise<Job[]>;
+  /** Atomic counter per (job, step), starting at 1. Gives every execution of a step its own attempt id. */
+  nextAttemptNo(jobId: string, step: string): Promise<number>;
+}
+
+/** The ledger operations of ledger-math, with the day and time supplied by the implementation. */
+export interface Ledger {
+  reserve(a: { id: string; pool: Pool; apiKey: string; amountMn: number }): Promise<Ok>;
+  extend(a: { id: string; extensionId: string; extraMn: number }): Promise<Ok>;
+  beginAttempt(a: { attemptId: string; reservationId: string; model: string; step: string; attemptNo: number; estimateMn: number }): Promise<Ok>;
+  commitAttempt(a: { attemptId: string; actualMn: number }): Promise<Ok<{ overrunMn: number }>>;
+  expireAttempts(): Promise<{ presumed: string[] }>;
+  release(a: { id: string }): Promise<Ok<{ releasedMn: number }>>;
+  ingestAvailableMn(): Promise<number>;
+  keyAvailableMn(apiKey: string): Promise<number>;
+  snapshot(): Promise<LedgerState>;
+}
+
+/** Thrown inside a step to ask the runner to retry that step after a delay. */
+export class RetryableError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "RetryableError";
+  }
+}
+
+/** The subset of Cloudflare Workflows' step API that the ingest steps use. */
+export interface StepRunner {
+  /** Runs `fn` once; its JSON result is checkpointed and returned on every replay without running again. */
+  do<T>(name: string, fn: () => Promise<T>): Promise<T>;
+  /** Waits until `atMs`. Checkpointed by name, and not counted as a step. */
+  sleepUntil(name: string, atMs: number): Promise<void>;
+}
