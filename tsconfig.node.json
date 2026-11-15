@@ -1,0 +1,9 @@
+{
+  // Tests and the simulator run on Node, so they get Node's types instead of the Workers runtime's.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "types": ["node"],
+    "lib": ["ES2022", "DOM"]
+  },
+  "include": ["test", "sim", "config", "src/core", "vitest.config.ts"]
+}
