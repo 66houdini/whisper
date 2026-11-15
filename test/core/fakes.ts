@@ -1,0 +1,92 @@
+/** Test doubles for core ingest tests: a scripted model client and a simple, fault-free step runner. */
+import type { AudioChunk, Word } from "../../src/core/chunking";
+import type { FakeClock } from "../../src/core/clock";
+import { ModelError, RetryableError, StepFailedError, type ModelClient, type ModelErrorKind, type StepRunner } from "../../src/core/ports";
+
+type Call = "transcribe" | "complete" | "embed";
+
+/** Deterministic fake transcript: words every 0.5 s across the chunk, named by chunk and position. */
+export function fakeWords(chunk: AudioChunk): Word[] {
+  const out: Word[] = [];
+  for (let t = 0, k = 0; t + 0.4 <= chunk.durationSec; t += 0.5, k++) {
+    // Name by absolute half-second, so the same word heard in two overlapping chunks has the same text.
+    const abs = Math.round((chunk.startSec + t) * 2);
+    out.push({ word: abs % 23 === 22 ? `w${abs}.` : `w${abs}`, start: t, end: t + 0.4 });
+  }
+  return out;
+}
+
+export class ScriptedModels implements ModelClient {
+  readonly calls: { kind: Call; jobId: string; detail: string }[] = [];
+  private readonly failures: { kind: Call; error: ModelError; when?: (detail: string) => boolean }[] = [];
+  cleanText = '{"title": "A title", "summary": "A summary."}';
+
+  failNext(kind: Call, errorKind: ModelErrorKind, billed: "no" | "unknown", when?: (detail: string) => boolean): void {
+    this.failures.push(when ? { kind, error: new ModelError(errorKind, billed, `${errorKind}`), when } : { kind, error: new ModelError(errorKind, billed, `${errorKind}`) });
+  }
+
+  private maybeFail(kind: Call, detail: string): void {
+    const i = this.failures.findIndex((f) => f.kind === kind && (!f.when || f.when(detail)));
+    if (i >= 0) {
+      const [f] = this.failures.splice(i, 1);
+      throw f!.error;
+    }
+  }
+
+  async transcribe(req: { jobId: string; audioKey: string; chunk: AudioChunk }) {
+    this.calls.push({ kind: "transcribe", jobId: req.jobId, detail: `chunk ${req.chunk.index}` });
+    this.maybeFail("transcribe", `chunk ${req.chunk.index}`);
+    return { words: fakeWords(req.chunk), neurons: (req.chunk.durationSec * 46.63) / 60 };
+  }
+
+  async complete(req: { jobId: string; system: string; user: string; maxTokens: number }) {
+    this.calls.push({ kind: "complete", jobId: req.jobId, detail: "" });
+    this.maybeFail("complete", "");
+    const inputTokens = Math.ceil((req.system.length + req.user.length) / 4);
+    const outputTokens = Math.min(req.maxTokens, 40);
+    return { text: this.cleanText, inputTokens, outputTokens, neurons: (inputTokens * 4119 + outputTokens * 34_868) / 1e6 };
+  }
+
+  async embed(req: { jobId: string; texts: string[] }) {
+    this.calls.push({ kind: "embed", jobId: req.jobId, detail: `${req.texts.length}` });
+    this.maybeFail("embed", "");
+    return { vectors: req.texts.map((t) => [t.length, 1, 0]), inputTokens: Math.ceil(req.texts.join("").length / 4) };
+  }
+}
+
+/** Checkpoints in a map; retries RetryableError after advancing the clock; no crashes. */
+export class TestRunner implements StepRunner {
+  readonly checkpoints = new Map<string, string>();
+  readonly ran: string[] = [];
+
+  constructor(
+    private readonly clock: FakeClock,
+    private readonly opts = { retries: 6, retryDelayMs: 300_000 },
+  ) {}
+
+  async do<T>(name: string, fn: () => Promise<T>): Promise<T> {
+    const saved = this.checkpoints.get(name);
+    if (saved !== undefined) return JSON.parse(saved) as T;
+    for (let attempt = 0; ; attempt++) {
+      try {
+        this.ran.push(name);
+        const r = await fn();
+        this.checkpoints.set(name, JSON.stringify(r ?? null));
+        return JSON.parse(JSON.stringify(r ?? null)) as T;
+      } catch (e) {
+        if (e instanceof RetryableError && attempt < this.opts.retries) {
+          this.clock.advance(this.opts.retryDelayMs);
+          continue;
+        }
+        throw new StepFailedError(name, e instanceof Error ? e.message : String(e));
+      }
+    }
+  }
+
+  async sleepUntil(name: string, atMs: number): Promise<void> {
+    if (this.checkpoints.has(name)) return;
+    this.ran.push(name);
+    if (this.clock.nowMs() < atMs) this.clock.set(atMs);
+    this.checkpoints.set(name, "null");
+  }
+}

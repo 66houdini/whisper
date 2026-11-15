@@ -53,6 +53,8 @@ export interface ObjectStore {
 export interface JobStore {
   get(id: string): Promise<Job | null>;
   put(job: Job): Promise<void>;
+  /** Writes the job only if no job with its id exists. Returns whether it was written. */
+  insert(job: Job): Promise<boolean>;
   byContentHash(hash: string): Promise<Job | null>;
   /** Ordered by enqueuedAtMs, then id. */
   listByState(states: readonly JobState[]): Promise<Job[]>;
@@ -78,6 +80,17 @@ export class RetryableError extends Error {
   constructor(message: string) {
     super(message);
     this.name = "RetryableError";
+  }
+}
+
+/** Thrown by a StepRunner when a step has definitively failed (a fatal error, or retries exhausted). */
+export class StepFailedError extends Error {
+  constructor(
+    readonly step: string,
+    message: string,
+  ) {
+    super(message);
+    this.name = "StepFailedError";
   }
 }
 
