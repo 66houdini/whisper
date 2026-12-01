@@ -1,0 +1,14 @@
+{
+  // Integration tests only: a test Worker run under `wrangler dev` with real, remote services.
+  // Workers AI and Vectorize always run remotely (billed); D1 and R2 are remote here too.
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "whisper-rag-it",
+  "main": "test/integration/worker.ts",
+  "compatibility_date": "2026-11-01",
+  "ai": { "binding": "AI" },
+  "vectorize": [{ "binding": "VECTORS", "index_name": "whisper-rag-it", "remote": true }],
+  "r2_buckets": [{ "binding": "OBJECTS", "bucket_name": "whisper-rag-it", "remote": true }],
+  "d1_databases": [
+    { "binding": "JOBS", "database_name": "whisper-rag-it", "database_id": "9b53d5e2-b559-4703-978c-900f17c05e5d", "migrations_dir": "migrations", "remote": true }
+  ]
+}

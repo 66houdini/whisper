@@ -9,7 +9,8 @@
     "test": "vitest run",
     "sim": "tsx sim/cli.ts run",
     "sim:fuzz": "tsx sim/cli.ts fuzz",
-    "sim:compare": "tsx sim/cli.ts compare"
+    "sim:compare": "tsx sim/cli.ts compare",
+    "test:integration": "vitest run -c vitest.integration.config.ts"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261113.1",

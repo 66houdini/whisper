@@ -14,5 +14,5 @@
     "skipLibCheck": true,
     "noEmit": true
   },
-  "include": ["src", "config", "spike/src"]
+  "include": ["src", "config", "spike/src", "test/integration/worker.ts"]
 }
