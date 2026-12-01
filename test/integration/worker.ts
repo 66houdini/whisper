@@ -10,7 +10,7 @@ import { VectorizeStore } from "../../src/adapters/vectorize-store";
 import { WorkersAiModelClient } from "../../src/adapters/workers-ai";
 import { onIngestRequest, onQueueMessage, type AdmissionDeps } from "../../src/core/admission";
 import type { ChunkManifest } from "../../src/core/chunking";
-import { CHUNKER_VERSION, vectorIdFor } from "../../src/core/ids";
+import { CHUNKER_VERSION, jobIdFor, vectorIdFor } from "../../src/core/ids";
 import { DEFAULT_INGEST_CONFIG, runIngest, type IngestDeps, type IngestOutcome } from "../../src/core/ingest";
 import { LocalLedger } from "../../src/core/ledger";
 import { DEFAULT_LEDGER_CONFIG } from "../../src/core/ledger-math";
@@ -199,6 +199,12 @@ async function handle(req: Request, env: Env): Promise<Response> {
       return json({ result: (await fn.apply(s.jobs, args)) ?? null });
     }
 
+    if (path === "/wipe") {
+      // The integration database is dedicated to these tests: start every suite from empty tables.
+      await env.JOBS.batch([env.JOBS.prepare("DELETE FROM jobs"), env.JOBS.prepare("DELETE FROM attempt_counters")]);
+      return json({ ok: true });
+    }
+
     if (path === "/jobs/delete") {
       const { ids } = (await req.json()) as { ids: string[] };
       for (const id of ids) {
@@ -245,8 +251,9 @@ async function handle(req: Request, env: Env): Promise<Response> {
         ledger: run.ledger,
         clock,
         scheduler: DEFAULT_SCHEDULER_CONFIG,
+        // The pass may start other waiting jobs too (as it should); only this clip's job is driven here.
         startWorkflows: async (items) => {
-          const it = items[0];
+          const it = items.find((x) => x.jobId === jobIdFor(manifest.contentHash));
           if (it) run.e2e = { jobId: it.jobId, runNo: it.runNo, contentHash: manifest.contentHash, stepCalls: {} };
         },
         enqueue: async () => {},

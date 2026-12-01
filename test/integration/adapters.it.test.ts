@@ -21,7 +21,7 @@ describe("D1JobStore on real D1", () => {
   });
 
   afterAll(async () => {
-    const names = ["a", "b", "c1", "c2", "c3", "d1", "d2", "e1", "e2", "e3", "e4", "e5"];
+    const names = ["a", "b", "c1", "c2", "c3", "d1", "d2", "e1", "e2", "e3", "e4", "e5", "f1", "f2", "f3", "f4", "f5"];
     const ids = [...names.map((n) => makeJob(salt + n).id), `${salt}j1`, `${salt}j2`, `${salt}j3`, `${salt}conc`];
     await call("/jobs/delete", { ids });
   });

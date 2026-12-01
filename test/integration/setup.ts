@@ -25,6 +25,7 @@ export default async function setup({ provide }: GlobalSetupContext) {
   await waitForHealth(180_000);
   const { runId } = (await (await fetch(`${BASE}/reset`, { method: "POST" })).json()) as { runId: string };
   provide("runId", runId);
+  await fetch(`${BASE}/wipe`, { method: "POST", headers: { "x-it-run": runId } });
 
   return async () => {
     try {
