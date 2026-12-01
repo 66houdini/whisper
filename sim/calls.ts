@@ -4,6 +4,11 @@
  *
  * AsyncLocalStorage only carries the current invocation through async calls; it does not change the
  * order anything runs in, so runs stay deterministic.
+ *
+ * Not counted, so the real number is somewhat higher than this meter says: queue sends (enqueue);
+ * Workflow body code that runs outside step.do (a job load before each step); reading and writing
+ * Workflow checkpoints; and, until M5 moves the ledger into a Durable Object, ledger calls inside a
+ * step beyond the one counted per method. The user's retry calls are counted inside the sweep cron.
  */
 import { AsyncLocalStorage } from "node:async_hooks";
 

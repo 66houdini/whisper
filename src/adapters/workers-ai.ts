@@ -33,9 +33,10 @@ function toBase64(buf: ArrayBuffer): string {
 export function mapAiError(e: unknown): ModelError {
   if (e instanceof ModelError) return e;
   const msg = e instanceof Error ? e.message : String(e);
-  if (/\b5006\b/.test(msg)) return new ModelError("invalid_input", "no", msg);
-  if (/\b3030\b/.test(msg) || /failed to decode audio/i.test(msg)) return new ModelError("invalid_input", "unknown", msg);
-  if (/\b4006\b/.test(msg) || /daily free allocation/i.test(msg)) return new ModelError("budget_exhausted", "no", msg);
+  // Codes are matched only where Workers AI puts them: at the start, or after "AiError:".
+  if (/(?:^|AiError:\s*)5006\b/.test(msg)) return new ModelError("invalid_input", "no", msg);
+  if (/(?:^|AiError:\s*)3030\b/.test(msg) || /failed to decode audio/i.test(msg)) return new ModelError("invalid_input", "unknown", msg);
+  if (/(?:^|AiError:\s*)4006\b/.test(msg) || /daily free allocation/i.test(msg)) return new ModelError("budget_exhausted", "no", msg);
   return new ModelError("transient", "unknown", msg);
 }
 

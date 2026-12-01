@@ -223,7 +223,7 @@ export async function runSim(o: RunOptions): Promise<{ metrics: Metrics; violati
     get: async (id) => (await storeDelay(), jobsInner.get(id)),
     insert: async (j) => (await storeDelay(), jobsInner.insert(j)),
     byContentHash: async (h) => (await storeDelay(), jobsInner.byContentHash(h)),
-    listByState: async (st, limit) => (await storeDelay(), jobsInner.listByState(st, unbatched ? undefined : limit)),
+    listByState: async (st, limit, perKey) => (await storeDelay(), unbatched ? jobsInner.listByState(st) : jobsInner.listByState(st, limit, perKey)),
     getMany: async (ids) => (await storeDelay(), jobsInner.getMany(ids)),
     putIfMany: async (items) => {
       await storeDelay();
@@ -367,8 +367,8 @@ export async function runSim(o: RunOptions): Promise<{ metrics: Metrics; violati
     loop.at(START_MS + d * DAY_MS - 1, "sample ledger", () => sampleLedger());
     if (admitted) loop.at(START_MS + d * DAY_MS, "cron reset", () => meter.run("cron reset", () => survive(() => onReset(crashy))));
   }
-  const origCommit = ledger.commitAttempt.bind(ledger);
-  ledger.commitAttempt = async (a) => {
+  const origCommit = ledgerRaw.commitAttempt.bind(ledgerRaw); // the raw ledger, so the metered proxy counts each commit once
+  ledgerRaw.commitAttempt = async (a) => {
     const r = await origCommit(a);
     sampleLedger();
     return r;

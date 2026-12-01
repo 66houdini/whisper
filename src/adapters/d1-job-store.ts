@@ -116,8 +116,22 @@ export class D1JobStore implements JobStore {
     return r ? toJob(r) : null;
   }
 
-  async listByState(states: readonly JobState[], limit?: number): Promise<Job[]> {
+  async listByState(states: readonly JobState[], limit?: number, perKey?: number): Promise<Job[]> {
     if (states.length === 0) return [];
+    if (perKey !== undefined) {
+      const { results } = await this.db
+        .prepare(
+          `SELECT ${COLUMNS} FROM (
+             SELECT ${COLUMNS},
+               ROW_NUMBER() OVER (PARTITION BY api_key ORDER BY enqueued_at_ms, id) AS key_rank,
+               ROW_NUMBER() OVER (ORDER BY enqueued_at_ms, id) AS overall_rank
+             FROM jobs WHERE state IN (${states.map(() => "?").join(",")}))
+           WHERE key_rank <= ? OR overall_rank <= ? ORDER BY enqueued_at_ms, id`,
+        )
+        .bind(...states, perKey, limit ?? -1)
+        .all<Row>();
+      return results.map(toJob);
+    }
     const { results } = await this.db
       .prepare(`SELECT ${COLUMNS} FROM jobs WHERE state IN (${states.map(() => "?").join(",")}) ORDER BY enqueued_at_ms, id LIMIT ?`)
       .bind(...states, limit ?? -1)

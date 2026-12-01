@@ -9,9 +9,10 @@
  * deferral costs no queue operations.
  *
  * Every handler makes a fixed number of calls, however many jobs are waiting: the Free plan allows
- * 50 per invocation. A pass looks at one page of the oldest queued jobs and one page of the oldest
- * deferred jobs (the candidates for the blocking rule), and if queued jobs were left behind it sends
- * one follow-up message so the next page gets its own invocation.
+ * 50 per invocation. A pass looks at one page of the oldest queued jobs, and at the oldest deferred
+ * jobs plus each tenant's oldest few (so one tenant's stuck backlog cannot hide another tenant's
+ * jobs from the scheduler). If queued jobs were left behind it sends one follow-up message, before
+ * writing anything, so the next page gets its own invocation even if this one dies.
  */
 import { validateManifest, type ChunkManifest } from "./chunking";
 import { nextUtcResetMs, type Clock } from "./clock";
@@ -24,6 +25,18 @@ import { decide, type SchedulerConfig } from "./scheduler";
 
 /** Jobs considered per page; a pass reads at most one page of queued and one of deferred jobs. */
 export const PASS_PAGE = 20;
+/** The deferred page also holds each tenant's oldest few, so one tenant's backlog cannot hide another's. */
+export const KEY_PAGE = 3;
+/** The sweep cron's period. Each run looks at a different page of running jobs and open holds. */
+export const SWEEP_PERIOD_MS = 15 * 60_000;
+
+/** The page of `list` a sweep at `nowMs` looks at: successive sweeps rotate through every page. */
+function rotatingPage<T>(list: T[], nowMs: number): T[] {
+  if (list.length <= PASS_PAGE) return list;
+  const pages = Math.ceil(list.length / PASS_PAGE);
+  const i = Math.floor(nowMs / SWEEP_PERIOD_MS) % pages;
+  return list.slice(i * PASS_PAGE, (i + 1) * PASS_PAGE);
+}
 
 export interface WorkflowStart {
   instanceId: string;
@@ -91,10 +104,15 @@ async function schedulingPass(deps: AdmissionDeps): Promise<PassResult> {
   const nowMs = clock.nowMs();
   const out: PassResult = { started: [], deferred: [], rejected: [] };
 
-  const queued = await jobs.listByState(["queued"], PASS_PAGE);
-  const deferredPage = await jobs.listByState(["deferred"], PASS_PAGE);
+  const queuedPlusOne = await jobs.listByState(["queued"], PASS_PAGE + 1);
+  const queued = queuedPlusOne.slice(0, PASS_PAGE);
+  const nextPage = queuedPlusOne[PASS_PAGE];
+  const deferredPage = await jobs.listByState(["deferred"], PASS_PAGE, KEY_PAGE);
   const page = [...queued, ...deferredPage];
   if (page.length === 0) return out;
+  // Queued jobs beyond this page get their own pass, in their own invocation. Sent first, so a crash
+  // later in this pass cannot lose it.
+  if (nextPage) await deps.enqueue(nextPage.id);
 
   const view = await ledger.admissionView({
     apiKeys: [...new Set(page.map((j) => j.apiKey))],
@@ -142,12 +160,6 @@ async function schedulingPass(deps: AdmissionDeps): Promise<PassResult> {
     if (w.outcome === "started") starts.push(startOf(w.job));
   });
   if (starts.length) await deps.startWorkflows(starts);
-
-  // Queued jobs beyond this page get their own pass, in their own invocation.
-  if (queued.length === PASS_PAGE) {
-    const next = await jobs.listByState(["queued"], 1);
-    if (next[0]) await deps.enqueue(next[0].id);
-  }
   return out;
 }
 
@@ -177,20 +189,22 @@ export function onReset(deps: AdmissionDeps): Promise<PassResult> {
 /**
  * Periodic safety net (cron every 15 minutes): re-issue the start of running jobs, in case an
  * admission crashed before starting them, and release holds left open on finished jobs (a release
- * whose step ran out of retries, or an instance that died before releasing). Constant calls: it reads
- * only the jobs that still hold a reservation, a page at a time.
+ * whose step ran out of retries, or an instance that died before releasing). Constant calls: each run
+ * handles one page of running jobs and one page of open holds, and successive runs rotate through
+ * every page, so nothing is hidden behind the first twenty for more than a few runs.
  */
 export async function onSweep(deps: AdmissionDeps): Promise<{ restarted: string[]; released: string[] }> {
   const { jobs, ledger } = deps;
   const out = { restarted: [] as string[], released: [] as string[] };
 
-  const running = await jobs.listByState(["running"], PASS_PAGE);
+  const nowMs = deps.clock.nowMs();
+  const running = rotatingPage(await jobs.listByState(["running"]), nowMs);
   if (running.length) {
     await deps.startWorkflows(running.map(startOf));
     out.restarted.push(...running.map((j) => j.id));
   }
 
-  const openIds = (await ledger.openReservations()).slice(0, PASS_PAGE);
+  const openIds = rotatingPage(await ledger.openReservations(), nowMs);
   const jobIdOf = (rid: string) => rid.slice(0, rid.lastIndexOf(":run"));
   const holders = new Map((await jobs.getMany([...new Set(openIds.map(jobIdOf))])).map((j) => [j.id, j]));
   const finished = new Set<JobState>(["ready", "failed", "rejected"]);

@@ -106,6 +106,22 @@ export function jobStoreContract(name: string, make: () => Promise<JobStore>, sa
       expect(own(await s.listByState(["failed"]))).toEqual([]);
     });
 
+    it("with perKey, a listing also includes each key's oldest jobs beyond the overall limit", async () => {
+      const s = await make();
+      const rows: [string, string, number][] = [
+        ["f1", "kA", 1],
+        ["f2", "kA", 2],
+        ["f3", "kA", 3],
+        ["f4", "kB", 4],
+        ["f5", "kB", 5],
+      ];
+      const mine = new Set(rows.map(([n]) => job(n).id));
+      for (const [n, apiKey, t] of rows) await s.insert(job(n, { apiKey: salt + apiKey, state: "deferred", enqueuedAtMs: t }));
+      const got = (await s.listByState(["deferred"], 2, 1)).filter((j) => mine.has(j.id)).map((j) => j.enqueuedAtMs);
+      // overall oldest two (1, 2), plus kB's oldest (4)
+      expect(got).toEqual([1, 2, 4]);
+    });
+
     it("attempt numbers count from 1 per job and step, and concurrent calls never repeat or skip", async () => {
       const s = await make();
       expect(await s.nextAttemptNo(salt + "j1", "transcribe:0")).toBe(1);

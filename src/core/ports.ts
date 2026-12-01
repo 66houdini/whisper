@@ -65,8 +65,11 @@ export interface JobStore {
   /** Writes the job only if no job with its id exists. Returns whether it was written. */
   insert(job: Job): Promise<boolean>;
   byContentHash(hash: string): Promise<Job | null>;
-  /** Ordered by enqueuedAtMs, then id; at most `limit` jobs when given. */
-  listByState(states: readonly JobState[], limit?: number): Promise<Job[]>;
+  /**
+   * Ordered by enqueuedAtMs, then id; at most `limit` jobs when given. With `perKey`, also includes each
+   * API key's oldest `perKey` jobs, so one tenant's backlog cannot hide another tenant's jobs.
+   */
+  listByState(states: readonly JobState[], limit?: number, perKey?: number): Promise<Job[]>;
   /** Atomic counter per (job, step), starting at 1. Gives every execution of a step its own attempt id. */
   nextAttemptNo(jobId: string, step: string): Promise<number>;
 }

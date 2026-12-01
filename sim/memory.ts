@@ -40,11 +40,17 @@ export class MemoryJobStore implements JobStore {
     for (const j of this.jobs.values()) if (j.contentHash === hash) return structuredClone(j);
     return null;
   }
-  async listByState(states: readonly JobState[], limit?: number): Promise<Job[]> {
-    return [...this.jobs.values()]
+  async listByState(states: readonly JobState[], limit?: number, perKey?: number): Promise<Job[]> {
+    const all = [...this.jobs.values()]
       .filter((j) => states.includes(j.state))
-      .sort((a, b) => a.enqueuedAtMs - b.enqueuedAtMs || (a.id < b.id ? -1 : 1))
-      .slice(0, limit ?? Number.POSITIVE_INFINITY)
+      .sort((a, b) => a.enqueuedAtMs - b.enqueuedAtMs || (a.id < b.id ? -1 : 1));
+    const seenPerKey = new Map<string, number>();
+    return all
+      .filter((j, i) => {
+        const rank = (seenPerKey.get(j.apiKey) ?? 0) + 1;
+        seenPerKey.set(j.apiKey, rank);
+        return i < (limit ?? Number.POSITIVE_INFINITY) || (perKey !== undefined && rank <= perKey);
+      })
       .map((j) => structuredClone(j));
   }
   async nextAttemptNo(jobId: string, step: string): Promise<number> {

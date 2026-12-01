@@ -137,6 +137,8 @@ describe("WorkersAiModelClient", () => {
     expect(mapAiError(new Error("3030: Failed to decode audio file. Ensure it is a valid audio format."))).toMatchObject({ kind: "invalid_input", billed: "unknown" });
     expect(mapAiError(new Error("network connection lost"))).toMatchObject({ kind: "transient", billed: "unknown" });
     expect(mapAiError("weird")).toMatchObject({ kind: "transient", billed: "unknown" });
+    // a code that merely appears inside an unrelated message is not that error
+    expect(mapAiError(new Error("upstream timeout after 5006 ms"))).toMatchObject({ kind: "transient", billed: "unknown" });
   });
 
   it("a thrown provider error reaches the caller as a ModelError", async () => {

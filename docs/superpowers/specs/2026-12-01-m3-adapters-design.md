@@ -79,8 +79,10 @@ and has the simulator enforce it.
 ## Approaches (how the integration tests reach real services)
 
 1. **Test Worker under `wrangler dev` (picked by the owner).** Adapters run in the real Workers
-   runtime against real services, so CPU, encoding and binding behaviour are tested where they will
-   run.
+   runtime (workerd) against real services, so encoding and binding behaviour are tested where they
+   will run. CPU time is not: `wrangler dev` does not enforce the Free plan's 10 ms limit, so whether
+   base64-encoding a 120 s chunk or parsing a step's stored embeddings fits must be measured on a
+   deployed build in M4. (Corrected after the M3 review.)
 2. Bindings proxied into Node through Wrangler's platform proxy. Simpler, but the adapters would
    run in Node, which differs from the Workers runtime in exactly what M0 showed matters.
 3. Cloudflare's Vitest pool for Workers. Heavier, and support for billed remote bindings was not
@@ -202,6 +204,15 @@ and has the simulator enforce it.
       above reported spend (~100 N).
     - Each run salts the clip's content hash with a run id, so nothing from an earlier run can be reused and every run pays for what it does. Afterwards the run deletes its vectors, its D1 rows, and every R2 object under its job id and `it/<runId>/`.
 - **Audio:** LibriVox, *The Art of War*, downloaded by `spike/scripts/make-clips.sh` if missing. The integration setup cuts its own two chunks from it with ffmpeg (0-62 s and 60-122 s, mono 16 kHz 32 kbps MP3), and leaves the M0 script unchanged.
+
+## Follow-ups for M4/M5 (from the M3 review)
+
+- **Vectorize reads may not be monotonic.** One integration run saw `verify` read every vector back
+  and a later read return none; it did not recur. `getByIds` visibility also does not prove `query()`
+  can see a vector. Keep the `mutationId` from `upsert` and verify against `describe()`'s
+  processed-up-to marker, and add a fault to the simulator where reads go backwards.
+- **Does the 50-subrequest limit reset per `step.do`?** The cost model assumes so. Measure it in M4.
+- **CPU fit of step code** on the Free plan, measured with `wrangler tail` on a deployed build.
 
 ## Left to the builder
 
