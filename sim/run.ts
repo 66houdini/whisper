@@ -100,6 +100,18 @@ class PermissiveLedger implements Ledger {
   async reservationStatus(): Promise<"none"> {
     return "none";
   }
+  async admissionView(a: { apiKeys: string[] }) {
+    return { ingestAvailableMn: Number.POSITIVE_INFINITY, keyAvailableMn: Object.fromEntries(a.apiKeys.map((k) => [k, Number.POSITIVE_INFINITY])), open: [] };
+  }
+  async reserveMany(items: unknown[]) {
+    return items.map(() => this.yes);
+  }
+  async releaseMany(ids: string[]) {
+    return ids.map(() => ({ ok: true as const, replay: false, releasedMn: 0 }));
+  }
+  async openReservations(): Promise<string[]> {
+    return [];
+  }
   async ingestAvailableMn() {
     return Number.POSITIVE_INFINITY;
   }
@@ -197,7 +209,16 @@ export async function runSim(o: RunOptions): Promise<{ metrics: Metrics; violati
     get: async (id) => (await storeDelay(), jobsInner.get(id)),
     insert: async (j) => (await storeDelay(), jobsInner.insert(j)),
     byContentHash: async (h) => (await storeDelay(), jobsInner.byContentHash(h)),
-    listByState: async (st) => (await storeDelay(), jobsInner.listByState(st)),
+    listByState: async (st, limit) => (await storeDelay(), jobsInner.listByState(st, limit)),
+    getMany: async (ids) => (await storeDelay(), jobsInner.getMany(ids)),
+    putIfMany: async (items) => {
+      await storeDelay();
+      for (const { job, expected } of items) {
+        const cur = await jobsInner.get(job.id);
+        if (cur && cur.state === expected.state && cur.runNo === expected.runNo) await checkReady(job);
+      }
+      return jobsInner.putIfMany(items);
+    },
     nextAttemptNo: async (jobId, step) => {
       await storeDelay();
       const n = await jobsInner.nextAttemptNo(jobId, step);
@@ -218,6 +239,9 @@ export async function runSim(o: RunOptions): Promise<{ metrics: Metrics; violati
 
   const deps: IngestDeps = { models: provider, vectors, objects, jobs, ledger, clock: loop, config };
   const startWorkflow = (instanceId: string, jobId: string, runNo: number) => wf.create(instanceId, (step) => runIngest(jobId, runNo, step, deps));
+  const startWorkflows = async (items: { instanceId: string; jobId: string; runNo: number }[]) => {
+    for (const it of items) await startWorkflow(it.instanceId, it.jobId, it.runNo);
+  };
   // eslint-disable-next-line prefer-const
   let queue: QueueEmulator;
   const admission: AdmissionDeps = {
@@ -225,7 +249,7 @@ export async function runSim(o: RunOptions): Promise<{ metrics: Metrics; violati
     ledger,
     clock: loop,
     scheduler: { ...DEFAULT_SCHEDULER_CONFIG, policy: o.policy === "fifo" ? "fifo" : "sjf-aging" },
-    startWorkflow,
+    startWorkflows,
     enqueue: (jobId) => queue.send({ jobId }),
   };
   /** The same admission, as seen by a consumer or cron that can die before any of its writes. */
@@ -436,6 +460,7 @@ function crashingAdmission(a: AdmissionDeps, faults: Faults): AdmissionDeps {
     jobs: {
       ...a.jobs,
       putIf: async (j, e) => (maybe("job write"), a.jobs.putIf(j, e)),
+      putIfMany: async (items) => (maybe("job writes"), a.jobs.putIfMany(items)),
     },
     ledger: {
       reserve: async (x) => (maybe("reserve"), a.ledger.reserve(x)),
@@ -445,10 +470,14 @@ function crashingAdmission(a: AdmissionDeps, faults: Faults): AdmissionDeps {
       expireAttempts: () => a.ledger.expireAttempts(),
       release: async (x) => (maybe("release"), a.ledger.release(x)),
       reservationStatus: (x) => a.ledger.reservationStatus(x),
+      admissionView: (x) => a.ledger.admissionView(x),
+      reserveMany: async (x) => (maybe("reserve"), a.ledger.reserveMany(x)),
+      releaseMany: async (x) => (maybe("release"), a.ledger.releaseMany(x)),
+      openReservations: () => a.ledger.openReservations(),
       ingestAvailableMn: () => a.ledger.ingestAvailableMn(),
       keyAvailableMn: (k) => a.ledger.keyAvailableMn(k),
       snapshot: () => a.ledger.snapshot(),
     },
-    startWorkflow: async (i, j, r) => (maybe("start"), a.startWorkflow(i, j, r)),
+    startWorkflows: async (items) => (maybe("start"), a.startWorkflows(items)),
   };
 }

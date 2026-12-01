@@ -20,6 +20,17 @@ export class MemoryJobStore implements JobStore {
     this.jobs.set(job.id, structuredClone(job));
     return true;
   }
+  async putIfMany(items: { job: Job; expected: { state: JobState; runNo: number } }[]): Promise<boolean[]> {
+    const out: boolean[] = [];
+    for (const it of items) out.push(await this.putIf(it.job, it.expected));
+    return out;
+  }
+  async getMany(ids: string[]): Promise<Job[]> {
+    return ids.flatMap((id) => {
+      const j = this.jobs.get(id);
+      return j ? [structuredClone(j)] : [];
+    });
+  }
   async insert(job: Job): Promise<boolean> {
     if (this.jobs.has(job.id)) return false;
     this.jobs.set(job.id, structuredClone(job));
@@ -29,10 +40,11 @@ export class MemoryJobStore implements JobStore {
     for (const j of this.jobs.values()) if (j.contentHash === hash) return structuredClone(j);
     return null;
   }
-  async listByState(states: readonly JobState[]): Promise<Job[]> {
+  async listByState(states: readonly JobState[], limit?: number): Promise<Job[]> {
     return [...this.jobs.values()]
       .filter((j) => states.includes(j.state))
       .sort((a, b) => a.enqueuedAtMs - b.enqueuedAtMs || (a.id < b.id ? -1 : 1))
+      .slice(0, limit ?? Number.POSITIVE_INFINITY)
       .map((j) => structuredClone(j));
   }
   async nextAttemptNo(jobId: string, step: string): Promise<number> {

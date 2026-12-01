@@ -58,11 +58,15 @@ export interface JobStore {
    * Every state transition goes through this, so a stale writer cannot overwrite a newer state.
    */
   putIf(job: Job, expected: { state: JobState; runNo: number }): Promise<boolean>;
+  /** Many compare-and-set writes in one call (one D1 batch). Results are in input order. */
+  putIfMany(items: { job: Job; expected: { state: JobState; runNo: number } }[]): Promise<boolean[]>;
+  /** Several jobs in one call; missing ids are absent from the result. */
+  getMany(ids: string[]): Promise<Job[]>;
   /** Writes the job only if no job with its id exists. Returns whether it was written. */
   insert(job: Job): Promise<boolean>;
   byContentHash(hash: string): Promise<Job | null>;
-  /** Ordered by enqueuedAtMs, then id. */
-  listByState(states: readonly JobState[]): Promise<Job[]>;
+  /** Ordered by enqueuedAtMs, then id; at most `limit` jobs when given. */
+  listByState(states: readonly JobState[], limit?: number): Promise<Job[]>;
   /** Atomic counter per (job, step), starting at 1. Gives every execution of a step its own attempt id. */
   nextAttemptNo(jobId: string, step: string): Promise<number>;
 }
@@ -76,6 +80,14 @@ export interface Ledger {
   expireAttempts(): Promise<{ presumed: string[] }>;
   release(a: { id: string }): Promise<Ok<{ releasedMn: number }>>;
   reservationStatus(id: string): Promise<"open" | "released" | "none">;
+  /** Everything a scheduling pass needs to read, in one call. `open` lists which of `reservationIds` are open. */
+  admissionView(a: { apiKeys: string[]; reservationIds: string[] }): Promise<{ ingestAvailableMn: number; keyAvailableMn: Record<string, number>; open: string[] }>;
+  /** Several reserves in one call, applied in order; results are in input order. */
+  reserveMany(items: { id: string; pool: Pool; apiKey: string; amountMn: number }[]): Promise<Ok[]>;
+  /** Several releases in one call, after presuming lost attempts spent. */
+  releaseMany(ids: string[]): Promise<Ok<{ releasedMn: number }>[]>;
+  /** Ids of every reservation still open. */
+  openReservations(): Promise<string[]>;
   ingestAvailableMn(): Promise<number>;
   keyAvailableMn(apiKey: string): Promise<number>;
   snapshot(): Promise<LedgerState>;

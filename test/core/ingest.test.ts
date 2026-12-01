@@ -39,8 +39,8 @@ function world(opts: { visibility?: (id: string, writeNo: number) => number | nu
     ledger,
     clock,
     scheduler: DEFAULT_SCHEDULER_CONFIG,
-    startWorkflow: async (instanceId, jobId) => {
-      started.push({ instanceId, jobId });
+    startWorkflows: async (items) => {
+      started.push(...items.map(({ instanceId, jobId }) => ({ instanceId, jobId })));
     },
     enqueue: async (jobId) => {
       enqueued.push(jobId);

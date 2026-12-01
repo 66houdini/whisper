@@ -22,8 +22,8 @@ describe("admission crash windows (review C1)", () => {
     const w = world();
     const r = await w.submit(minutes("big", 45)); // estimate above half the key quota
     if (!r.ok) throw new Error(r.error);
-    const realPutIf = w.jobs.putIf.bind(w.jobs);
-    w.admission.jobs = { ...w.jobs, get: w.jobs.get.bind(w.jobs), listByState: w.jobs.listByState.bind(w.jobs), insert: w.jobs.insert.bind(w.jobs), byContentHash: w.jobs.byContentHash.bind(w.jobs), nextAttemptNo: w.jobs.nextAttemptNo.bind(w.jobs), put: w.jobs.put.bind(w.jobs), putIf: once(realPutIf, () => true) };
+    const j = w.jobs;
+    w.admission.jobs = { get: j.get.bind(j), getMany: j.getMany.bind(j), listByState: j.listByState.bind(j), insert: j.insert.bind(j), byContentHash: j.byContentHash.bind(j), nextAttemptNo: j.nextAttemptNo.bind(j), put: j.put.bind(j), putIf: j.putIf.bind(j), putIfMany: once(j.putIfMany.bind(j), () => true) };
     await expect(onQueueMessage({ jobId: r.jobId }, w.admission)).rejects.toThrow("consumer crashed");
     const job = (await w.jobs.get(r.jobId))!;
     expect(job.state).toBe("queued");
@@ -37,8 +37,8 @@ describe("admission crash windows (review C1)", () => {
     const w = world();
     const r = await w.submit(THREE());
     if (!r.ok) throw new Error(r.error);
-    const realStart = w.admission.startWorkflow;
-    w.admission.startWorkflow = once(realStart, () => true);
+    const realStart = w.admission.startWorkflows;
+    w.admission.startWorkflows = once(realStart, () => true);
     await expect(onQueueMessage({ jobId: r.jobId }, w.admission)).rejects.toThrow("consumer crashed");
     expect((await w.jobs.get(r.jobId))!.state).toBe("running");
     expect(w.started).toEqual([]);

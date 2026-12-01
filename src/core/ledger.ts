@@ -86,6 +86,35 @@ export class LocalLedger implements Ledger {
     return r ? r.status : "none";
   }
 
+  async admissionView(a: { apiKeys: string[]; reservationIds: string[] }) {
+    this.now();
+    const keyAvailableMn: Record<string, number> = {};
+    for (const k of a.apiKeys) keyAvailableMn[k] = this.cfg.keyQuotaMn - keyUsedMn(this.state, k);
+    return {
+      ingestAvailableMn: availableMn(this.cfg, this.state, "ingest"),
+      keyAvailableMn,
+      open: a.reservationIds.filter((id) => this.state.reservations[id]?.status === "open"),
+    };
+  }
+
+  async reserveMany(items: { id: string; pool: Pool; apiKey: string; amountMn: number }[]): Promise<Ok[]> {
+    const out: Ok[] = [];
+    for (const a of items) out.push(await this.reserve(a));
+    return out;
+  }
+
+  async releaseMany(ids: string[]): Promise<Ok<{ releasedMn: number }>[]> {
+    await this.expireAttempts();
+    const out: Ok<{ releasedMn: number }>[] = [];
+    for (const id of ids) out.push(await this.release({ id }));
+    return out;
+  }
+
+  async openReservations(): Promise<string[]> {
+    this.now();
+    return Object.values(this.state.reservations).filter((r) => r.status === "open").map((r) => r.id);
+  }
+
   async ingestAvailableMn(): Promise<number> {
     this.now();
     return availableMn(this.cfg, this.state, "ingest");

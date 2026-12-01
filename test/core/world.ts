@@ -27,6 +27,7 @@ export function world(opts: { visibility?: (id: string, writeNo: number) => numb
   const vectors = new MemoryVectorStore(clock, opts.visibility);
   const ledger = new LocalLedger(DEFAULT_LEDGER_CONFIG, clock);
   const models = new ScriptedModels();
+  /** Every start requested, including re-issued ones (the real createBatch ignores ids that exist). */
   const started: { instanceId: string; jobId: string; runNo: number }[] = [];
   const enqueued: string[] = [];
   const admission: AdmissionDeps = {
@@ -34,8 +35,8 @@ export function world(opts: { visibility?: (id: string, writeNo: number) => numb
     ledger,
     clock,
     scheduler: DEFAULT_SCHEDULER_CONFIG,
-    startWorkflow: async (instanceId, jobId, runNo) => {
-      started.push({ instanceId, jobId, runNo });
+    startWorkflows: async (items) => {
+      started.push(...items);
     },
     enqueue: async (jobId) => {
       enqueued.push(jobId);
