@@ -20,3 +20,5 @@ Later on 2026-12-01 (after the M3 review fixes): run 262fc152 ran the full suite
 | 2026-12-01 23:32 | 3a2b4edc | 50.84 | 48.65 |
 
 Cause of the end-to-end failures in runs 262fc152 and 3eef60ee, found 2026-12-02: a test-harness bug, not a pipeline bug. Job-store contract tests left deferred jobs in the shared test database (the newest test's jobs were missing from its cleanup list). When the end-to-end test submitted its clip, the real scheduling pass also started those leftover jobs, as it should. The test Worker then drove the first job started instead of the clip's. Those leftover jobs have one 60 s chunk and no audio, so each failed at once after the guard admitted 46.63 N: five of them in run 262fc152 (233.15 N), one in 3eef60ee. Nothing was billed. Fixed: the Worker drives the clip's own job, the suite wipes the dedicated test database first, and the cleanup list is complete.
+| 2026-12-01 23:49 | 54e1cf91 (end to end) | 128.19 | 104.39 |
+| 2026-12-01 23:49 | 59e13e62 | 50.84 | 48.65 |
