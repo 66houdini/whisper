@@ -5,5 +5,5 @@
     "types": ["node"],
     "lib": ["ES2022", "DOM"]
   },
-  "include": ["test", "sim", "config", "src/core", "vitest.config.ts"]
+  "include": ["test", "sim", "config", "src/core", "src/adapters", "vitest.config.ts"]
 }
