@@ -42,7 +42,8 @@ export interface IngestConfig {
 
 export const DEFAULT_INGEST_CONFIG: IngestConfig = {
   embedBatch: 100,
-  upsertBatch: 1000,
+  // 600 ids verify in 30 getByIds calls of 20, inside the 50-call limit per step.
+  upsertBatch: 600,
   cleanMaxTokens: 400,
   cleanInputCharCap: 60_000,
   maxBudgetWaits: 7,

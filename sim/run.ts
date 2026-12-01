@@ -22,12 +22,14 @@ import { MockProvider, syntheticEmbedding, syntheticWords } from "./provider";
 import { QueueEmulator } from "./queue";
 import { generateWorkload } from "./workload";
 import { WorkflowEmulator } from "./workflows";
+import { CallMeter, GETBYIDS_BATCH, UPSERT_BATCH, metered } from "./calls";
 
 export type Policy = "sjf-aging" | "fifo" | "naive";
 
 /** Deliberate bugs, for proving the simulator can catch them. Test-only. */
 // "ledger-bypassed": admission and ingest talk to a ledger that records nothing (a miswired binding).
-export type PlantedBug = "unstable-vector-ids" | "reused-attempt-ids" | "ledger-bypassed" | "verify-lies";
+// "unbatched-calls": the store and ledger adapters do one call per item instead of batching (and lists ignore page limits).
+export type PlantedBug = "unstable-vector-ids" | "reused-attempt-ids" | "ledger-bypassed" | "verify-lies" | "unbatched-calls";
 
 export interface RunOptions {
   seed: number;
@@ -63,6 +65,8 @@ export interface Metrics {
   /** Ledger spend minus provider spend, in Neurons: how far the books over-count (never negative). */
   ledgerOverMeterNeurons: number;
   workflowRestarts: number;
+  /** Most Cloudflare binding calls made by one invocation (the Free plan allows 50). */
+  maxCallsPerInvocation: number;
   faultsFired: Record<string, number>;
 }
 
@@ -141,24 +145,34 @@ export async function runSim(o: RunOptions): Promise<{ metrics: Metrics; violati
 
   // --- services ---
   const jobsInner = new MemoryJobStore();
-  const objects = new MemoryObjectStore();
+  const meter = new CallMeter(LIMITS["d1.queriesPerInvocation"]!.value as number);
+  const unbatched = o.plantBug === "unbatched-calls";
+  const objects = metered(new MemoryObjectStore(), meter);
   const vectorsInner = new MemoryVectorStore(loop, (_id, writeNo) =>
     writeNo === 1 && faults.roll("vectorNeverVisible") ? null : faults.delayMs("vectorVisibilityMaxMs"),
   );
   // Small batch sizes on some seeds, so the second and later embed and upsert batches are exercised.
   const shape = rng.fork("shape");
-  const config: IngestConfig = { ...DEFAULT_INGEST_CONFIG, embedBatch: shape.pick([7, 16, 100]), upsertBatch: shape.pick([5, 13, 1000]) };
+  const config: IngestConfig = { ...DEFAULT_INGEST_CONFIG, embedBatch: shape.pick([7, 16, 100]), upsertBatch: shape.pick([5, 13, 600]) };
   // Store calls take a little simulated time, so concurrent passes and instances genuinely interleave.
   const latency = rng.fork("latency");
   const storeDelay = () => (latency.chance(0.3) ? loop.sleep(latency.int(0, 50)) : Promise.resolve());
   const localLedger = checked ? new LocalLedger(DEFAULT_LEDGER_CONFIG, loop) : null;
-  const ledger: Ledger = localLedger && o.plantBug !== "ledger-bypassed" ? localLedger : new PermissiveLedger();
+  const ledgerRaw: Ledger = localLedger && o.plantBug !== "ledger-bypassed" ? localLedger : new PermissiveLedger();
+  const ledger: Ledger = metered(ledgerRaw, meter, (m, a) => {
+    if (!unbatched) return 1;
+    if (m === "reserveMany" || m === "releaseMany") return (a[0] as unknown[]).length;
+    // the old pass: one reservation check per waiting job and one availability read per key
+    if (m === "admissionView") return (a[0] as { reservationIds: string[]; apiKeys: string[] }).reservationIds.length + (a[0] as { apiKeys: string[] }).apiKeys.length + 1;
+    return 1;
+  });
   const provider = new MockProvider(loop, rng.fork("provider"), faults, {
     capMn: (LIMITS["workersAi.neuronsPerDay"]!.value as number) * 1000,
     pricing: DEFAULT_INGEST_CONFIG.pricing,
     models: DEFAULT_INGEST_CONFIG.models,
   });
   const wf = new WorkflowEmulator(loop, faults, {
+    meter,
     stepRetries: 10,
     retryDelayMs: 5 * 60_000,
     restartDelayMs: 60_000,
@@ -209,7 +223,7 @@ export async function runSim(o: RunOptions): Promise<{ metrics: Metrics; violati
     get: async (id) => (await storeDelay(), jobsInner.get(id)),
     insert: async (j) => (await storeDelay(), jobsInner.insert(j)),
     byContentHash: async (h) => (await storeDelay(), jobsInner.byContentHash(h)),
-    listByState: async (st, limit) => (await storeDelay(), jobsInner.listByState(st, limit)),
+    listByState: async (st, limit) => (await storeDelay(), jobsInner.listByState(st, unbatched ? undefined : limit)),
     getMany: async (ids) => (await storeDelay(), jobsInner.getMany(ids)),
     putIfMany: async (items) => {
       await storeDelay();
@@ -237,15 +251,23 @@ export async function runSim(o: RunOptions): Promise<{ metrics: Metrics; violati
     },
   };
 
-  const deps: IngestDeps = { models: provider, vectors, objects, jobs, ledger, clock: loop, config };
+  const models = metered(provider, meter, (m) => (m === "transcribe" ? 2 : 1)); // a transcription reads R2, then calls AI
+  const vectorsMetered = metered(vectors, meter, (m, a) => {
+    const n = (a[0] as unknown[]).length;
+    if (m === "upsert") return Math.max(1, Math.ceil(n / UPSERT_BATCH));
+    return unbatched ? n : Math.max(1, Math.ceil(n / GETBYIDS_BATCH));
+  });
+  const jobsMetered = metered(jobs, meter, (m, a) => (unbatched && (m === "putIfMany" || m === "getMany") ? (a[0] as unknown[]).length : 1));
+  const deps: IngestDeps = { models, vectors: vectorsMetered, objects, jobs: jobsMetered, ledger, clock: loop, config };
   const startWorkflow = (instanceId: string, jobId: string, runNo: number) => wf.create(instanceId, (step) => runIngest(jobId, runNo, step, deps));
   const startWorkflows = async (items: { instanceId: string; jobId: string; runNo: number }[]) => {
+    meter.add(unbatched ? items.length : 1);
     for (const it of items) await startWorkflow(it.instanceId, it.jobId, it.runNo);
   };
   // eslint-disable-next-line prefer-const
   let queue: QueueEmulator;
   const admission: AdmissionDeps = {
-    jobs,
+    jobs: jobsMetered,
     ledger,
     clock: loop,
     scheduler: { ...DEFAULT_SCHEDULER_CONFIG, policy: o.policy === "fifo" ? "fifo" : "sjf-aging" },
@@ -264,7 +286,11 @@ export async function runSim(o: RunOptions): Promise<{ metrics: Metrics; violati
     if (!(await jobs.putIf(t.job, { state: "queued", runNo: job.runNo }))) return;
     await startWorkflow(instanceIdFor(job), job.id, job.runNo);
   };
-  queue = new QueueEmulator(loop, faults, admitted ? (m) => onQueueMessage(m, crashy) : startImmediately);
+  queue = new QueueEmulator(loop, faults, (m) =>
+    meter.run(`deliver ${m.jobId}`, async () => {
+      if (admitted) await onQueueMessage(m, crashy);
+      else await startImmediately(m);
+    }));
 
   if (checked && localLedger) {
     provider.onCall = async (jobId) => {
@@ -288,11 +314,11 @@ export async function runSim(o: RunOptions): Promise<{ metrics: Metrics; violati
   const uploads = generateWorkload(rng.fork("workload"), o.seed, START_MS, o.days);
   const submitted = new Set<string>();
   for (const u of uploads) {
-    loop.at(u.atMs, `upload ${u.manifest.contentHash.slice(0, 8)}${u.duplicate ? " (dup)" : ""}`, async () => {
+    loop.at(u.atMs, `upload ${u.manifest.contentHash.slice(0, 8)}${u.duplicate ? " (dup)" : ""}`, () => meter.run("upload", async () => {
       const r = await onIngestRequest({ apiKey: u.apiKey, manifest: u.manifest }, { ...admission, pricing: DEFAULT_INGEST_CONFIG.pricing, models: DEFAULT_INGEST_CONFIG.models });
       if (!r.ok) violate("upload-accepted", `valid upload refused: ${r.error}`);
       else submitted.add(r.jobId);
-    });
+    }));
   }
   // The workload may be more than the Free plan can ingest in the upload window (one tenant is capped at
   // its key quota per day). Run long enough for the whole backlog to drain at full budget, plus slack.
@@ -330,16 +356,16 @@ export async function runSim(o: RunOptions): Promise<{ metrics: Metrics; violati
     }
   };
   for (let t = START_MS + 15 * 60_000; t < endMs; t += 15 * 60_000) {
-    loop.at(t, "cron sweep", async () => {
+    loop.at(t, "cron sweep", () => meter.run("cron sweep", async () => {
       await ledger.expireAttempts();
       if (admitted) await survive(() => onSweep(crashy));
       await retryFailed();
       sampleLedger();
-    });
+    }));
   }
   for (let d = 1; d < horizonDays; d++) {
     loop.at(START_MS + d * DAY_MS - 1, "sample ledger", () => sampleLedger());
-    if (admitted) loop.at(START_MS + d * DAY_MS, "cron reset", () => survive(() => onReset(crashy)));
+    if (admitted) loop.at(START_MS + d * DAY_MS, "cron reset", () => meter.run("cron reset", () => survive(() => onReset(crashy))));
   }
   const origCommit = ledger.commitAttempt.bind(ledger);
   ledger.commitAttempt = async (a) => {
@@ -353,6 +379,7 @@ export async function runSim(o: RunOptions): Promise<{ metrics: Metrics; violati
 
   // --- end-of-run invariants ---
   for (const e of loop.errors) violate("sim-error", e.message);
+  for (const x of meter.over) violate("calls-per-invocation", `${x.label}: ${x.calls} Cloudflare calls in one invocation (limit 50)`);
   const allJobs = jobsInner.all();
   const stored = vectorsInner.all();
   const byJob = new Map<string, VectorRecord[]>();
@@ -438,6 +465,7 @@ export async function runSim(o: RunOptions): Promise<{ metrics: Metrics; violati
     queueOpsMaxDay,
     ledgerOverMeterNeurons: localLedger ? (ledgerTotal - meterTotal) / 1000 : 0,
     workflowRestarts: [...wf.instances.values()].reduce((n, i) => n + i.restarts, 0),
+    maxCallsPerInvocation: meter.worst.calls,
     faultsFired: { ...faults.fired },
   };
   return { metrics, violations, trace: loop.trace };

@@ -31,6 +31,8 @@ export interface Instance {
 }
 
 export interface WorkflowOptions {
+  /** Counts calls per step execution, when given. */
+  meter?: { run<T>(label: string, fn: () => Promise<T>): Promise<T> };
   stepRetries: number;
   retryDelayMs: number;
   restartDelayMs: number;
@@ -82,7 +84,7 @@ export class WorkflowEmulator {
         for (let attempt = 0; ; attempt++) {
           let r: T;
           try {
-            r = await fn();
+            r = await (opts.meter ? opts.meter.run(`step ${name}`, fn) : fn());
           } catch (e) {
             if (e instanceof InstanceCrash) throw e;
             if (!(e instanceof FatalError) && attempt < opts.stepRetries) {

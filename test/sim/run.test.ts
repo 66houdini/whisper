@@ -16,6 +16,8 @@ describe("runSim", () => {
         const r = await runSim({ ...DEFAULT_RUN, seed, policy });
         expect(r.violations, `seed ${seed} ${policy}`).toEqual([]);
         expect(r.metrics.providerRefusals).toBe(0);
+        expect(r.metrics.maxCallsPerInvocation).toBeGreaterThan(0);
+        expect(r.metrics.maxCallsPerInvocation).toBeLessThanOrEqual(50);
         expect(r.metrics.ledgerOverMeterNeurons).toBeGreaterThanOrEqual(0);
       }
     }
@@ -43,6 +45,7 @@ describe("planted bugs are caught", () => {
     ["reused-attempt-ids", ["ledger-not-below-meter"]],
     ["ledger-bypassed", ["admitted-before-spend", "no-provider-refusals"]],
     ["verify-lies", ["ready-implies-readable"]],
+    ["unbatched-calls", ["calls-per-invocation"]],
   ];
   for (const [bug, invariants] of cases) {
     it(`${bug} is found within 50 seeds`, async () => {
