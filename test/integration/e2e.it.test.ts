@@ -5,8 +5,14 @@
  */
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { afterAll, expect, it } from "vitest";
-import { call, fact, putAudio, runId } from "./client";
+import { afterAll, beforeAll, expect, it } from "vitest";
+import { appendFileSync } from "node:fs";
+import { call, fact, newRun, putAudio, runId, spendOf } from "./client";
+
+// Its own run, so its own 300 N guard: what earlier test files spent cannot refuse its calls.
+beforeAll(async () => {
+  await newRun();
+});
 
 it("a two-chunk clip ingests to a ready job with every vector readable at its deterministic id", { timeout: 1_300_000 }, async () => {
   const contentHash = createHash("sha256").update(`it-${runId()}`).digest("hex");
@@ -31,7 +37,10 @@ it("a two-chunk clip ingests to a ready job with every vector readable at its de
     const r = await call<{ done: boolean; outcome: unknown; step: { name: string; calls: number; retry?: string } | null; error?: string }>("/e2e/step");
     expect(r.status, JSON.stringify(r.body)).toBe(200);
     done = r.body.done;
-    if (r.body.step) trail.push(`${r.body.step.name}${r.body.step.retry ? " (retry)" : ""}`);
+    const b = r.body as typeof r.body & { estimatedN?: number; failure?: { step: string; error: string } | null };
+    if (r.body.step) trail.push(`${r.body.step.name}${r.body.step.retry ? ` (retry: ${r.body.step.retry.slice(0, 80)})` : ""} @${b.estimatedN?.toFixed(1)}N`);
+    if (b.failure && !trail.some((t) => t.startsWith("FAILURE"))) trail.push(`FAILURE ${b.failure.step}: ${b.failure.error}`);
+    if (b.failure) break; // a failed run: record why and stop, instead of waiting out the release
     if (r.body.step?.retry) await new Promise((res) => setTimeout(res, 10_000)); // e.g. vectors not visible yet
   }
   fact("e2e.trail", trail);
@@ -64,4 +73,7 @@ it("a two-chunk clip ingests to a ready job with every vector readable at its de
 
 afterAll(async () => {
   await call("/cleanup");
+  const s = await spendOf(runId());
+  appendFileSync("docs/integration-spend.md", `| ${new Date().toISOString().slice(0, 16).replace("T", " ")} | ${runId()} (end to end) | ${s.estimatedN.toFixed(2)} | ${s.reportedN.toFixed(2)} |
+`);
 });

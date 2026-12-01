@@ -3,7 +3,19 @@ import { inject } from "vitest";
 import type { JobStore } from "../../src/core/ports";
 import { BASE } from "./setup";
 
-export const runId = () => inject("runId");
+let override: string | undefined;
+/** The current run: the suite's, unless a test file opened its own with `newRun()`. */
+export const runId = () => override ?? inject("runId");
+
+/** Opens a fresh run (its own 300 N guard) for one test file. */
+export async function newRun(): Promise<string> {
+  const r = (await (await fetch(`${BASE}/reset`, { method: "POST" })).json()) as { runId: string };
+  override = r.runId;
+  return r.runId;
+}
+
+export const spendOf = async (id: string) =>
+  (await (await fetch(`${BASE}/spend`, { headers: { "x-it-run": id } })).json()) as { estimatedN: number; reportedN: number };
 
 export async function call<T = Record<string, unknown>>(path: string, body?: unknown, method = "POST"): Promise<{ status: number; body: T }> {
   // Remote bindings under wrangler dev go through a proxy that can stall: never wait forever on one request.

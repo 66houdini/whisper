@@ -272,7 +272,7 @@ async function handle(req: Request, env: Env): Promise<Response> {
       }
       await env.OBJECTS.put(key, JSON.stringify(state));
       if (runner.ran && !runner.ran.retry) e2e.stepCalls[runner.ran.name] = runner.ran.calls;
-      return json({ done: e2e.outcome !== undefined, outcome: e2e.outcome ?? null, step: runner.ran ?? null });
+      return json({ done: e2e.outcome !== undefined, outcome: e2e.outcome ?? null, step: runner.ran ?? null, estimatedN: run.estimatedMn / 1000, failure: (await s.jobs.get(e2e.jobId))?.failure ?? null });
     }
 
     if (path === "/e2e/check") {
