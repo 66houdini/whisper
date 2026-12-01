@@ -40,7 +40,17 @@ const SRC = {
   bgeBase: `${DOCS}/workers-ai/models/bge-base-en-v1.5/`,
   reranker: `${DOCS}/workers-ai/models/bge-reranker-base/`,
   webCrypto: `${DOCS}/workers/runtime-apis/web-crypto/`,
+  d1Limits: `${DOCS}/d1/platform/limits/`,
+  d1Pricing: `${DOCS}/d1/platform/pricing/`,
+  workflowsApi: `${DOCS}/workflows/build/workers-api/`,
+  workflowsRetry: `${DOCS}/workflows/build/sleeping-and-retrying/`,
 } as const;
+
+/** Facts checked for M3 carry their own date. */
+function okOn<T extends number | string | boolean>(checkedOn: string, value: T, unit: string, sourceUrl: string, note?: string): Fact<T> {
+  return note === undefined ? { value, unit, sourceUrl, checkedOn, status: "verified" } : { value, unit, sourceUrl, checkedOn, status: "verified", note };
+}
+const M3 = "2026-12-01";
 
 function ok<T extends number | string | boolean>(value: T, unit: string, sourceUrl: string, note?: string): Fact<T> {
   return note === undefined
@@ -161,6 +171,16 @@ export const LIMITS: Readonly<Record<string, Fact<number | string | boolean>>> =
   "workflows.concurrentInstances": ok(100, "instances per account", SRC.workflows),
   "workflows.executionsPerDay": ok(100_000, "executions/day", SRC.workflows, "Shared with the Workers daily request limit."),
   "workflows.subrequestsPerRequest": ok(50, "subrequests", SRC.workflows),
+
+  // D1 (Free), checked for M3
+  "d1.queriesPerInvocation": okOn(M3, 50, "queries per Worker invocation", SRC.d1Limits, "A batch() counts as one query."),
+  "d1.rowsReadPerDay": okOn(M3, 5_000_000, "rows/day", SRC.d1Pricing, "Resets at 00:00 UTC; queries fail until reset once exceeded."),
+  "d1.rowsWrittenPerDay": okOn(M3, 100_000, "rows/day", SRC.d1Pricing),
+  "d1.maxDbMb": okOn(M3, 500, "MB per database", SRC.d1Limits),
+  "d1.maxBoundParams": okOn(M3, 100, "bound parameters per query", SRC.d1Limits),
+  "d1.maxStatementBytes": okOn(M3, 100_000, "bytes per SQL statement", SRC.d1Limits),
+  "workflows.defaultStepRetries": okOn(M3, "5 retries from 10 s, exponential; timeout 10 minutes", "step.do default", SRC.workflowsRetry, "Too short for the 15-minute attempt timeout; every step must configure its own retries (StepRunner contract)."),
+  "workflows.createDuplicate": okOn(M3, "throws instance.already_exists", "create({ id }) behaviour", SRC.workflowsApi, "createBatch reports duplicates per instance (code 10405) without throwing."),
 
   // Queues (Free)
   "queues.opsPerDay": ok(10_000, "operations/day", SRC.queuesPricing),

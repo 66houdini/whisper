@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   DEFAULT_CHUNKER,
+  MAX_CHUNKS,
   assembleWords,
   chunkTranscript,
   validateManifest,
@@ -41,6 +42,17 @@ describe("validateManifest", () => {
       expect(r.ok, why).toBe(false);
       if (!r.ok) expect(r.error.length, why).toBeGreaterThan(0);
     }
+  });
+});
+
+describe("chunk cap", () => {
+  const nChunks = (n: number) => m(Array.from({ length: n }, (_, i) => [i * 118, 120] as [number, number]), (n - 1) * 118 + 120);
+  it("accepts 40 chunks and rejects 41", () => {
+    expect(MAX_CHUNKS).toBe(40);
+    expect(validateManifest(nChunks(40))).toEqual({ ok: true });
+    const r = validateManifest(nChunks(41));
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.error).toContain("at most 40 chunks");
   });
 });
 

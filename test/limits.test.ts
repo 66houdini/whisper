@@ -18,6 +18,15 @@ describe("config/limits", () => {
     expect(LIMITS["embed.dimensions"]!.value).toBe(768);
   });
 
+  it("records the M3 D1 and Workflows limits, checked on 2026-12-01", () => {
+    const keys = ["d1.queriesPerInvocation", "d1.rowsReadPerDay", "d1.rowsWrittenPerDay", "d1.maxDbMb", "d1.maxBoundParams", "d1.maxStatementBytes", "workflows.defaultStepRetries", "workflows.createDuplicate"];
+    for (const k of keys) {
+      expect(LIMITS[k], k).toBeDefined();
+      expect(LIMITS[k]!.checkedOn, k).toBe("2026-12-01");
+    }
+    expect(LIMITS["d1.queriesPerInvocation"]!.value).toBe(50);
+  });
+
   it("model IDs are Workers AI catalog IDs", () => {
     for (const id of Object.values(MODELS)) expect(id).toMatch(/^@cf\/[a-z0-9-]+\/[a-z0-9.-]+$/);
   });

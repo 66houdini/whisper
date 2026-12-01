@@ -23,6 +23,11 @@ export interface ChunkManifest {
 
 export const MAX_OVERLAP_SEC = 5;
 export const MAX_CHUNK_SEC = 600;
+/**
+ * At most this many chunks per file. The per-key quota already caps a job at about 56 minutes (about
+ * 29 chunks), and steps that read one object per chunk must stay within 50 Cloudflare calls.
+ */
+export const MAX_CHUNKS = 40;
 /** Every chunk but the last must be longer than two overlaps, so only neighbours ever overlap. */
 const MIN_INNER_CHUNK_SEC = 2 * MAX_OVERLAP_SEC;
 const EPS = 1e-6;
@@ -30,6 +35,7 @@ const EPS = 1e-6;
 export function validateManifest(m: ChunkManifest): { ok: true } | { ok: false; error: string } {
   if (!isContentHash(m.contentHash)) return { ok: false, error: "contentHash must be 64 lowercase hex characters" };
   if (m.chunks.length === 0) return { ok: false, error: "manifest has no chunks" };
+  if (m.chunks.length > MAX_CHUNKS) return { ok: false, error: `a file may have at most ${MAX_CHUNKS} chunks, got ${m.chunks.length}` };
   let prevEnd = 0;
   for (let i = 0; i < m.chunks.length; i++) {
     const c = m.chunks[i]!;
