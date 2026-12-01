@@ -5,7 +5,7 @@ import { jobIdFor, sha256Hex } from "../../src/core/ids";
 import type { Job, JobState } from "../../src/core/job-state";
 import type { JobStore } from "../../src/core/ports";
 
-export function job(name: string, over: Partial<Job> = {}): Job {
+export function makeJob(name: string, over: Partial<Job> = {}): Job {
   const contentHash = sha256Hex(name);
   const manifest: ChunkManifest = { contentHash, totalSec: 60, chunks: [{ index: 0, startSec: 0, durationSec: 60 }] };
   return {
@@ -24,7 +24,12 @@ export function job(name: string, over: Partial<Job> = {}): Job {
   };
 }
 
-export function jobStoreContract(name: string, make: () => Promise<JobStore>): void {
+/**
+ * `salt` makes every job id unique to this run, so the contract can run against a real, shared database;
+ * listings are filtered to the run's own jobs for the same reason.
+ */
+export function jobStoreContract(name: string, make: () => Promise<JobStore>, salt = ""): void {
+  const job = (n: string, over: Partial<Job> = {}) => makeJob(salt + n, over);
   describe(`JobStore contract: ${name}`, () => {
     it("inserts once and reads back the same job, including JSON fields", async () => {
       const s = await make();
@@ -74,7 +79,7 @@ export function jobStoreContract(name: string, make: () => Promise<JobStore>): v
       const b = job("d2");
       await s.insert(a);
       await s.insert(b);
-      const got = await s.getMany([b.id, "j_nope", a.id]);
+      const got = await s.getMany([b.id, "j_" + "0".repeat(32), a.id]);
       expect(got.map((x) => x.id).sort()).toEqual([a.id, b.id].sort());
       expect(await s.getMany([])).toEqual([]);
     });
@@ -88,23 +93,26 @@ export function jobStoreContract(name: string, make: () => Promise<JobStore>): v
         ["e4", "ready", 5],
         ["e5", "queued", 20],
       ];
+      const mine = new Set(rows.map(([n]) => job(n).id));
       for (const [n, state, t] of rows) await s.insert(job(n, { state, enqueuedAtMs: t }));
-      const ids = (js: Job[]) => js.map((j) => j.enqueuedAtMs);
+      const own = (js: Job[]) => js.filter((j) => mine.has(j.id));
+      const ids = (js: Job[]) => own(js).map((j) => j.enqueuedAtMs);
       expect(ids(await s.listByState(["queued"]))).toEqual([10, 20, 30]);
       expect(ids(await s.listByState(["queued", "deferred"]))).toEqual([10, 10, 20, 30]);
-      const tie = await s.listByState(["queued", "deferred"], 2);
+      // Enqueue times 10 and 10 are the earliest of any job here, so the first two of a limited list are ours.
+      const tie = own(await s.listByState(["queued", "deferred"], 2));
       expect(tie.length).toBe(2);
       expect(tie[0]!.id < tie[1]!.id).toBe(true);
-      expect(await s.listByState(["failed"])).toEqual([]);
+      expect(own(await s.listByState(["failed"]))).toEqual([]);
     });
 
     it("attempt numbers count from 1 per job and step, and concurrent calls never repeat or skip", async () => {
       const s = await make();
-      expect(await s.nextAttemptNo("j1", "transcribe:0")).toBe(1);
-      expect(await s.nextAttemptNo("j1", "transcribe:0")).toBe(2);
-      expect(await s.nextAttemptNo("j1", "transcribe:1")).toBe(1);
-      expect(await s.nextAttemptNo("j2", "transcribe:0")).toBe(1);
-      const got = await Promise.all(Array.from({ length: 20 }, () => s.nextAttemptNo("j3", "clean")));
+      expect(await s.nextAttemptNo(salt + "j1", "transcribe:0")).toBe(1);
+      expect(await s.nextAttemptNo(salt + "j1", "transcribe:0")).toBe(2);
+      expect(await s.nextAttemptNo(salt + "j1", "transcribe:1")).toBe(1);
+      expect(await s.nextAttemptNo(salt + "j2", "transcribe:0")).toBe(1);
+      const got = await Promise.all(Array.from({ length: 20 }, () => s.nextAttemptNo(salt + "j3", "clean")));
       expect(got.slice().sort((x, y) => x - y)).toEqual(Array.from({ length: 20 }, (_, i) => i + 1));
     });
   });

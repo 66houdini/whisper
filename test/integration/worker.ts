@@ -26,7 +26,8 @@ interface Env {
 }
 
 const BUDGET_MN = 300_000;
-const MAX_STEP_RETRIES = 30;
+/** With the driver waiting 10 s between retries, enough for Vectorize writes that take several minutes to become readable. */
+const MAX_STEP_RETRIES = 90;
 const config = DEFAULT_INGEST_CONFIG;
 const clock = { nowMs: () => Date.now() };
 
@@ -45,14 +46,18 @@ function counted<T extends object>(obj: T): T {
     },
   });
 }
+/** Counts D1 queries. The real batch() only accepts real statements, so each wrapper keeps its original. */
+const RAW = Symbol("raw");
+type Wrapped = D1StmtLike & { [RAW]: D1StmtLike };
 function countedD1(db: D1Like): D1Like {
-  const wrap = (s: D1StmtLike): D1StmtLike => ({
+  const wrap = (s: D1StmtLike): Wrapped => ({
+    [RAW]: s,
     bind: (...v) => wrap(s.bind(...v)),
     first: <T>() => (calls++, s.first<T>()),
     all: <T>() => (calls++, s.all<T>()),
     run: () => (calls++, s.run()),
   });
-  return { prepare: (sql) => wrap(db.prepare(sql)), batch: (stmts) => (calls++, db.batch(stmts)) };
+  return { prepare: (sql) => wrap(db.prepare(sql)), batch: (stmts) => (calls++, db.batch(stmts.map((x) => (x as Wrapped)[RAW] ?? x))) };
 }
 
 // ---------- runs: budget, ledger and end-to-end state live in this isolate for the session ----------

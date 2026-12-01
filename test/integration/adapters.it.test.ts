@@ -1,0 +1,126 @@
+/** Adapters against the real services. Spends about 50 Neurons (one 62 s transcription and two small calls). */
+import { readFileSync } from "node:fs";
+import { afterAll, describe, expect, it } from "vitest";
+import { jobStoreContract, makeJob } from "../core/job-store-contract";
+import { call, fact, putAudio, remoteJobStore, runId } from "./client";
+
+describe("R2ObjectStore on real R2", () => {
+  it("round-trips UTF-8 text and returns null for a missing key", async () => {
+    const r = await call<{ back: string; missing: null }>("/objects/roundtrip");
+    expect(r.body).toEqual({ back: '{"é":"漢"}', missing: null });
+  });
+});
+
+describe("D1JobStore on real D1", () => {
+  const salt = `it-${runId()}-`;
+  jobStoreContract("D1 (real)", async () => remoteJobStore(), salt);
+
+  it("20 concurrent attempt counters inside one Worker request are exactly 1..20", async () => {
+    const r = await call<{ got: number[] }>("/jobs/counter", { jobId: `${salt}conc`, n: 20 });
+    expect(r.body.got.slice().sort((a, b) => a - b)).toEqual(Array.from({ length: 20 }, (_, i) => i + 1));
+  });
+
+  afterAll(async () => {
+    const names = ["a", "b", "c1", "c2", "c3", "d1", "d2", "e1", "e2", "e3", "e4", "e5"];
+    const ids = [...names.map((n) => makeJob(salt + n).id), `${salt}j1`, `${salt}j2`, `${salt}j3`, `${salt}conc`];
+    await call("/jobs/delete", { ids });
+  });
+});
+
+describe("VectorizeStore on real Vectorize", () => {
+  const ids = Array.from({ length: 100 }, (_, i) => `it-${runId()}-${i}`);
+  const records = ids.map((id, i) => ({
+    id,
+    values: Array.from({ length: 768 }, (_, k) => Math.sin(i + k) / 10),
+    metadata: { jobId: `it-${runId()}`, chunkIndex: i, startSec: i, endSec: i + 1, text: `probe ${i}` },
+  }));
+
+  it("upserts are readable by id after a delay; re-upserting the same ids adds nothing; lookups have a batch limit", { timeout: 900_000 }, async () => {
+    const before = (await call<{ vectorCount: number }>("/vectors/describe", undefined, "GET")).body.vectorCount;
+    expect((await call("/vectors/upsert", { records })).status).toBe(200);
+
+    const t0 = Date.now();
+    let visible = 0;
+    while (Date.now() - t0 < 600_000) {
+      visible = (await call<{ found: string[] }>("/vectors/get", { ids: ids.slice(0, 20), raw: true })).body.found.length;
+      if (visible === 20) break;
+      await new Promise((r) => setTimeout(r, 5_000));
+    }
+    expect(visible).toBe(20);
+    fact("vectorize.visibilitySeconds", Math.round((Date.now() - t0) / 1000));
+
+    // Wait for the count to settle, then upsert the same ids again: the count must not grow.
+    let settled = before;
+    for (let i = 0; i < 120 && settled < before + 100; i++) {
+      settled = (await call<{ vectorCount: number }>("/vectors/describe", undefined, "GET")).body.vectorCount;
+      if (settled < before + 100) await new Promise((r) => setTimeout(r, 3_000));
+    }
+    expect(settled).toBeGreaterThanOrEqual(before + 100);
+    await call("/vectors/upsert", { records });
+    await new Promise((r) => setTimeout(r, 15_000));
+    expect((await call<{ vectorCount: number }>("/vectors/describe", undefined, "GET")).body.vectorCount).toBe(settled);
+
+    // The largest getByIds batch that returns every id.
+    let largest = 0;
+    for (const n of [20, 50, 100]) {
+      const r = await call<{ found?: string[]; error?: string }>("/vectors/get", { ids: ids.slice(0, n), raw: true });
+      fact(`vectorize.getByIds.${n}`, r.status === 200 ? `${r.body.found!.length} found` : `error ${r.body.error}`);
+      if (r.status === 200 && r.body.found!.length === n) largest = n;
+    }
+    fact("vectorize.getByIdsLargestVerified", largest);
+    expect(largest).toBeGreaterThanOrEqual(20);
+
+    // Read back through the adapter: values and metadata survive.
+    const back = (await call<{ records: { id: string; values: number[]; metadata: { chunkIndex: number; text: string } }[] }>("/vectors/get", { ids: ids.slice(0, 3) })).body.records;
+    expect(back.map((r) => r.id).sort()).toEqual(ids.slice(0, 3).sort());
+    for (const r of back) {
+      expect(r.values.length).toBe(768);
+      expect(r.metadata.text).toBe(`probe ${r.metadata.chunkIndex}`);
+    }
+  });
+
+  afterAll(async () => {
+    await call("/vectors/delete", { ids });
+  });
+});
+
+describe("WorkersAiModelClient on real Workers AI", () => {
+  it("transcribes a 62 s clip from R2 into timestamped words", async () => {
+    await putAudio(`it/${runId()}/clip0`, readFileSync("spike/audio/it-0.mp3"));
+    const r = await call<{ words: { word: string; start: number; end: number }[]; neurons: number }>("/model/transcribe", { audioKey: `it/${runId()}/clip0`, durationSec: 62 });
+    expect(r.status).toBe(200);
+    const w = r.body.words;
+    expect(w.length).toBeGreaterThan(50);
+    for (let i = 1; i < w.length; i++) expect(w[i]!.start).toBeGreaterThanOrEqual(w[i - 1]!.start);
+    expect(w[0]!.start).toBeGreaterThanOrEqual(0);
+    expect(w[w.length - 1]!.end).toBeLessThanOrEqual(63);
+    expect(w.every((x) => x.word === x.word.trim() && x.word.length > 0)).toBe(true);
+    fact("turbo.62s.neurons", r.body.neurons);
+    expect(r.body.neurons).toBeCloseTo((62 * 46.63) / 60, 1);
+  });
+
+  it("completes a short prompt with usage", async () => {
+    const r = await call<{ text: string; inputTokens: number; outputTokens: number; neurons: number }>("/model/complete");
+    expect(r.status).toBe(200);
+    expect(r.body.text.length).toBeGreaterThan(0);
+    expect(r.body.outputTokens).toBeLessThanOrEqual(32);
+    fact("llm.shortCall", r.body);
+  });
+
+  it("embeds a batch of five texts into 768-dimensional vectors", async () => {
+    const r = await call<{ dims: number[]; inputTokens: number }>("/model/embed", { texts: ["one", "two words", "three more words", "é漢🙂", "the art of war"] });
+    expect(r.status).toBe(200);
+    expect(r.body.dims).toEqual([768, 768, 768, 768, 768]);
+    fact("bge.fiveTexts.inputTokens", r.body.inputTokens);
+  });
+
+  it("invalid audio fails as a model error, and how it is classified is recorded", async () => {
+    await putAudio(`it/${runId()}/garbage`, new TextEncoder().encode("this is not audio at all ".repeat(20)));
+    const before = (await call<{ reportedN: number }>("/spend", undefined, "GET")).body.reportedN;
+    const r = await call<{ modelError?: { kind: string; billed: string; message: string } }>("/model/transcribe", { audioKey: `it/${runId()}/garbage`, durationSec: 1 });
+    expect(r.status).toBe(502);
+    expect(r.body.modelError).toMatchObject({ kind: "invalid_input" });
+    fact("turbo.invalidAudio.error", r.body.modelError);
+    fact("turbo.invalidAudio.reportedDeltaN", (await call<{ reportedN: number }>("/spend", undefined, "GET")).body.reportedN - before);
+  });
+});

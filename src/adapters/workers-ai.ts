@@ -24,13 +24,17 @@ function toBase64(buf: ArrayBuffer): string {
 
 /**
  * Maps a Workers AI failure to what core needs to know: may it have been billed, and is retrying useful.
- * 5006 (input validation) was observed in M0. The daily-allocation error (4006) cannot be triggered for
- * free, so its mapping is UNVERIFIED; anything unrecognised is treated as possibly billed.
+ * 5006 (input validation) was observed in M0, and 3030 ("Failed to decode audio file") in the M3
+ * integration run: retrying cannot fix either. Whether a 3030 is billed is unknown (the error carries no
+ * usage), so it stays "unknown" and the ledger presumes it spent. The daily-allocation error (4006)
+ * cannot be triggered for free, so its mapping is UNVERIFIED; anything unrecognised is treated as
+ * possibly billed and retryable.
  */
 export function mapAiError(e: unknown): ModelError {
   if (e instanceof ModelError) return e;
   const msg = e instanceof Error ? e.message : String(e);
   if (/\b5006\b/.test(msg)) return new ModelError("invalid_input", "no", msg);
+  if (/\b3030\b/.test(msg) || /failed to decode audio/i.test(msg)) return new ModelError("invalid_input", "unknown", msg);
   if (/\b4006\b/.test(msg) || /daily free allocation/i.test(msg)) return new ModelError("budget_exhausted", "no", msg);
   return new ModelError("transient", "unknown", msg);
 }

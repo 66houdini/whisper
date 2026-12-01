@@ -7,7 +7,7 @@ import type { VectorizeLike } from "./bindings";
 
 /** Documented limit for one binding upsert call. */
 const UPSERT_BATCH = 1000;
-/** Ids per getByIds call; the maximum is undocumented, so the M3 integration run measures it. */
+/** Ids per getByIds call: undocumented, measured as exactly 20 by the M3 integration run (error 40007 above it). */
 const DEFAULT_GETBYIDS_BATCH = 20;
 /** Vectorize allows 10 KiB of metadata per vector; the text field gets this much, the rest is small. */
 export const MAX_METADATA_TEXT_BYTES = 8_000;

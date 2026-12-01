@@ -133,6 +133,8 @@ describe("WorkersAiModelClient", () => {
   it("maps provider errors conservatively", () => {
     expect(mapAiError(new Error("AiError: 5006: Error: oneOf at '/' not met"))).toMatchObject({ kind: "invalid_input", billed: "no" });
     expect(mapAiError(new Error("AiError: 4006: you have used up your daily free allocation of 10,000 neurons"))).toMatchObject({ kind: "budget_exhausted", billed: "no" });
+    // seen in the M3 integration run for audio that is not audio
+    expect(mapAiError(new Error("3030: Failed to decode audio file. Ensure it is a valid audio format."))).toMatchObject({ kind: "invalid_input", billed: "unknown" });
     expect(mapAiError(new Error("network connection lost"))).toMatchObject({ kind: "transient", billed: "unknown" });
     expect(mapAiError("weird")).toMatchObject({ kind: "transient", billed: "unknown" });
   });

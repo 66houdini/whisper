@@ -5,3 +5,10 @@ One line per `pnpm test:integration` run. Estimated is what the budget guard adm
 | Date (UTC) | Run | Estimated N | Reported N |
 |---|---|---|---|
 | 2026-12-01 20:35 | e1897132 | 0.00 | 0.00 |
+| 2026-12-01 20:40 | 54efe63f | 50.84 | 48.65 |
+| 2026-12-01 22:17 | 5219cb57 | 99.02 | 48.65 |
+| 2026-12-01 22:30 | 07ec7090 | 178.88 | 153.32 |
+| 2026-12-01 22:34 | 6d66fcce | 128.19 | 104.49 |
+| 2026-12-01 22:25 | (manual e2e debug, outside the harness) | 117.86 | 101.85 |
+
+Runs on 2026-12-01: 0 N (smoke), 48.65 N, 48.65 N (an end-to-end request hung in `wrangler dev`; its one later transcription was not billed), 153.32 N, 104.49 N (end to end only), and 101.85 N (manual debug). Total reported: 456.96 N. The per-run guard (300 N estimated) never tripped.

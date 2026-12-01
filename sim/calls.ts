@@ -7,7 +7,7 @@
  */
 import { AsyncLocalStorage } from "node:async_hooks";
 
-/** Ids per Vectorize getByIds call. Set from what the M3 integration run measured. */
+/** Ids per Vectorize getByIds call: 20, as measured by the M3 integration run (Vectorize rejects more). */
 export const GETBYIDS_BATCH = 20;
 /** Vectors per Vectorize upsert call (the binding's documented limit). */
 export const UPSERT_BATCH = 1000;
