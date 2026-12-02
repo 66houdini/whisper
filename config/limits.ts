@@ -184,7 +184,7 @@ export const LIMITS: Readonly<Record<string, Fact<number | string | boolean>>> =
 
   // Measured by the M3 integration runs on 2026-12-01 (docs/integration-spend.md has the runs)
   "vectorize.getByIdsMax": okOn(M3, 20, "ids per getByIds call", SRC.vectorizeLimits, "Undocumented; measured by M3 integration run: 50 and 100 fail with VECTOR_GET_ERROR code 40007 \"max id count is 20\"."),
-  "vectorize.visibilitySecondsObserved": okOn(M3, "69 to 207", "seconds from upsert to readable by id", SRC.vectorizeInsert, "Measured by M3 integration runs (three runs: 69 s, ~100 s, 207 s). The docs say a few seconds. Once, vectors read back by verify were not readable by a later read; not reproduced."),
+  "vectorize.visibilitySecondsObserved": okOn(M3, "69 to 240", "seconds from upsert to readable by id", SRC.vectorizeInsert, "Measured by M3 integration runs (69, ~100, 107, 110, 207, 208 and 240 s). The docs say a few seconds. Once, vectors read back by verify were not readable by a later read; not reproduced."),
   "whisperTurbo.undecodableAudio": okOn(M3, "3030: Failed to decode audio file", "error for audio that is not audio", SRC.whisperTurbo, "Measured by M3 integration run. No usage is returned, so billing is unknown; mapped to invalid_input with billing unknown."),
   "whisperTurbo.reportedNeuronsPer62s": okOn(M3, 48.18, "neurons reported for a 62 s chunk", SRC.aiPricing, "Measured by M3 integration runs; matches 62 x 46.63 / 60 = 48.19."),
   "embed.reportsUsage": okOn(M3, true, "boolean", SRC.bgeBase, "Measured by M3 integration run: bge-base returned usage.prompt_tokens (30 for five short texts)."),

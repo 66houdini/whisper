@@ -22,3 +22,7 @@ Later on 2026-12-01 (after the M3 review fixes): run 262fc152 ran the full suite
 Cause of the end-to-end failures in runs 262fc152 and 3eef60ee, found 2026-12-02: a test-harness bug, not a pipeline bug. Job-store contract tests left deferred jobs in the shared test database (the newest test's jobs were missing from its cleanup list). When the end-to-end test submitted its clip, the real scheduling pass also started those leftover jobs, as it should. The test Worker then drove the first job started instead of the clip's. Those leftover jobs have one 60 s chunk and no audio, so each failed at once after the guard admitted 46.63 N: five of them in run 262fc152 (233.15 N), one in 3eef60ee. Nothing was billed. Fixed: the Worker drives the clip's own job, the suite wipes the dedicated test database first, and the cleanup list is complete.
 | 2026-12-01 23:49 | 54e1cf91 (end to end) | 128.19 | 104.39 |
 | 2026-12-01 23:49 | 59e13e62 | 50.84 | 48.65 |
+| 2026-12-01 23:59 | c736ccb7 (end to end) | 127.62 | 104.54 |
+| 2026-12-01 23:59 | 10f1281e | 50.84 | 48.65 |
+
+**First complete pass:** run 10f1281e plus its end-to-end run c736ccb7 passed all 16 integration tests in one `pnpm test:integration`, with 153.19 N reported (end-to-end ledger 104.545 N against 104.543 N reported). Before that, run 59e13e62 passed everything except a vector-count check, which could not hold on a shared index while earlier runs' deletions were still applying; it was replaced with a per-id check. Total reported across all integration runs: 964.68 N.
