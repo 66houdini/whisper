@@ -44,6 +44,16 @@ export interface WorkflowStart {
   runNo: number;
 }
 
+/** A Workflow instance's status as the platform reports it; "unknown" when no such instance exists. */
+export type InstanceStatus = "queued" | "running" | "paused" | "errored" | "terminated" | "complete" | "waiting" | "waitingForPause" | "unknown";
+
+/** Statuses after which an instance will never run again, so its job would stay running forever. */
+const ENDED_ERROR: Partial<Record<InstanceStatus, string>> = {
+  errored: "instance errored",
+  terminated: "instance terminated",
+  complete: "instance complete without finalising",
+};
+
 export interface AdmissionDeps {
   jobs: JobStore;
   ledger: Ledger;
@@ -51,6 +61,8 @@ export interface AdmissionDeps {
   scheduler: SchedulerConfig;
   /** One call for many instances; ids that already exist are no-ops (Workflows createBatch). */
   startWorkflows(items: WorkflowStart[]): Promise<void>;
+  /** Index-aligned with instanceIds. One call for a whole page of running jobs. */
+  instanceStatus(instanceIds: string[]): Promise<InstanceStatus[]>;
   enqueue(jobId: string): Promise<void>;
 }
 
@@ -197,15 +209,34 @@ export function onReset(deps: AdmissionDeps): Promise<PassResult> {
  * handles one page of running jobs and one page of open holds, and successive runs rotate through
  * every page, so nothing is hidden behind the first twenty for more than a few runs.
  */
-export async function onSweep(deps: AdmissionDeps): Promise<{ restarted: string[]; released: string[] }> {
+export async function onSweep(deps: AdmissionDeps): Promise<{ restarted: string[]; released: string[]; ended: string[] }> {
   const { jobs, ledger } = deps;
-  const out = { restarted: [] as string[], released: [] as string[] };
+  const out = { restarted: [] as string[], released: [] as string[], ended: [] as string[] };
 
   const nowMs = deps.clock.nowMs();
   const running = rotatingPage(await jobs.listByState(["running"]), nowMs);
   if (running.length) {
-    await deps.startWorkflows(running.map(startOf));
-    out.restarted.push(...running.map((j) => j.id));
+    // An instance that does not exist (its start was lost) is started again; one the platform ended
+    // fails its job, so the hold is released below and the user can retry. Others are left alone.
+    const statuses = await deps.instanceStatus(running.map(instanceIdFor));
+    const lost = running.filter((_, i) => statuses[i] === "unknown");
+    if (lost.length) {
+      await deps.startWorkflows(lost.map(startOf));
+      out.restarted.push(...lost.map((j) => j.id));
+    }
+    const ended: { job: Job; expected: { state: JobState; runNo: number } }[] = [];
+    running.forEach((j, i) => {
+      const error = ENDED_ERROR[statuses[i]!];
+      if (!error) return;
+      const t = transition(j, "failed", { nowMs, failure: { step: "workflow", error } });
+      if (t.ok) ended.push({ job: t.job, expected: { state: "running", runNo: j.runNo } });
+    });
+    if (ended.length) {
+      const written = await jobs.putIfMany(ended);
+      ended.forEach((e, i) => {
+        if (written[i]) out.ended.push(e.job.id);
+      });
+    }
   }
 
   const openIds = rotatingPage(await ledger.openReservations(), nowMs);

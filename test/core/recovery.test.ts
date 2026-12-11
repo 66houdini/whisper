@@ -1,6 +1,6 @@
 /** Crash and replay windows found by the M2 review (C1, C2) and the safety nets added for them. */
 import { describe, expect, it } from "vitest";
-import { instanceIdFor, onQueueMessage, onReset, onRetry, onSweep } from "../../src/core/admission";
+import { instanceIdFor, onQueueMessage, onReset, onRetry, onSweep, type InstanceStatus } from "../../src/core/admission";
 import { reservationIdFor, runIngest } from "../../src/core/ingest";
 import type { Job } from "../../src/core/job-state";
 import { Crash, TestRunner } from "./fakes";
@@ -42,11 +42,13 @@ describe("admission crash windows (review C1)", () => {
     await expect(onQueueMessage({ jobId: r.jobId }, w.admission)).rejects.toThrow("consumer crashed");
     expect((await w.jobs.get(r.jobId))!.state).toBe("running");
     expect(w.started).toEqual([]);
-    expect(await onQueueMessage({ jobId: r.jobId }, w.admission)).toBe("started");
-    expect(w.started.length).toBe(1);
-    // Even with no redelivery at all, the periodic sweep re-issues starts for running jobs (idempotent).
+    // Even with no redelivery, the sweep finds no such instance and re-issues the start (idempotent).
     expect((await onSweep(w.admission)).restarted).toEqual([r.jobId]);
+    expect(w.started.length).toBe(1);
+    expect(await onQueueMessage({ jobId: r.jobId }, w.admission)).toBe("started");
     expect(w.started.map((s) => s.instanceId)).toEqual([instanceIdFor((await w.jobs.get(r.jobId))!), instanceIdFor((await w.jobs.get(r.jobId))!)]);
+    // Once the instance exists, the sweep leaves it alone.
+    expect(await onSweep(w.admission)).toEqual({ restarted: [], released: [], ended: [] });
   });
 
   it("a stale pass cannot overwrite a newer state: writes are compare-and-set on state and run", async () => {
@@ -133,5 +135,49 @@ describe("holds are never left open on finished jobs", () => {
     await w.jobs.put({ ...job, state: "deferred" });
     expect((await onReset(w.admission)).started).toEqual([r.jobId]);
     expect(w.started.length).toBe(1);
+  });
+});
+
+describe("Workflows the platform ended (M5)", () => {
+  const ENDED: [InstanceStatus, string][] = [
+    ["errored", "instance errored"],
+    ["terminated", "instance terminated"],
+    ["complete", "instance complete without finalising"],
+  ];
+  for (const [status, error] of ENDED) {
+    it(`a running job whose instance is ${status} fails at "workflow", its hold is released, and a retry starts run 2`, async () => {
+      const w = world();
+      const id = await w.admitted();
+      const job = (await w.jobs.get(id))!;
+      w.statuses.set(instanceIdFor(job), status);
+      const first = await onSweep(w.admission);
+      expect(first.ended).toEqual([id]);
+      expect(first.restarted).toEqual([]);
+      const failed = (await w.jobs.get(id))!;
+      expect(failed).toMatchObject({ state: "failed", runNo: 1, failure: { step: "workflow", error } });
+      await onSweep(w.admission);
+      expect(await w.ledger.reservationStatus(reservationIdFor(job))).toBe("released");
+      expect(await onRetry({ jobId: id }, w.admission)).toEqual({ ok: true });
+      expect(await onQueueMessage({ jobId: id }, w.admission)).toBe("started");
+      expect((await w.jobs.get(id))!).toMatchObject({ state: "running", runNo: 2 });
+      expect(w.started.map((x) => x.instanceId)).toEqual([instanceIdFor(job), instanceIdFor({ id, runNo: 2 })]);
+    });
+  }
+
+  it("an unknown instance is started again; running, waiting and queued ones are left alone", async () => {
+    for (const status of ["running", "waiting", "queued", "paused", "waitingForPause"] as InstanceStatus[]) {
+      const w = world();
+      const id = await w.admitted();
+      w.statuses.set(instanceIdFor((await w.jobs.get(id))!), status);
+      expect(await onSweep(w.admission), status).toEqual({ restarted: [], released: [], ended: [] });
+      expect((await w.jobs.get(id))!.state).toBe("running");
+      expect(w.started.length).toBe(1);
+    }
+    const w = world();
+    const id = await w.admitted();
+    w.statuses.set(instanceIdFor((await w.jobs.get(id))!), "unknown");
+    expect(await onSweep(w.admission)).toEqual({ restarted: [id], released: [], ended: [] });
+    expect((await w.jobs.get(id))!.state).toBe("running");
+    expect(w.started.length).toBe(2);
   });
 });

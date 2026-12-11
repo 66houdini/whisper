@@ -263,6 +263,7 @@ async function handle(req: Request, env: Env): Promise<Response> {
           const it = items.find((x) => x.jobId === jobIdFor("it", manifest.contentHash));
           if (it) run.e2e = { jobId: it.jobId, runNo: it.runNo, contentHash: manifest.contentHash, stepCalls: {} };
         },
+        instanceStatus: async (ids) => ids.map(() => "running" as const),
         enqueue: async () => {},
       };
       const chunkAudio = [];

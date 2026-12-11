@@ -1,6 +1,6 @@
 /** Admission must stay within the Free plan's 50 calls per invocation however many jobs are waiting. */
 import { describe, expect, it } from "vitest";
-import { PASS_PAGE, SWEEP_PERIOD_MS, onQueueMessage, onReset, onSweep, type AdmissionDeps } from "../../src/core/admission";
+import { PASS_PAGE, SWEEP_PERIOD_MS, onQueueMessage, onReset, onSweep, type AdmissionDeps, instanceIdFor } from "../../src/core/admission";
 
 import { reservationIdFor } from "../../src/core/ingest";
 import type { Job } from "../../src/core/job-state";
@@ -29,6 +29,10 @@ function counted(w: ReturnType<typeof world>) {
     startWorkflows: async (items) => {
       c.n++;
       return w.admission.startWorkflows(items);
+    },
+    instanceStatus: async (ids) => {
+      c.n++;
+      return w.admission.instanceStatus(ids);
     },
     enqueue: async (id) => {
       c.n++;
@@ -97,6 +101,25 @@ describe("constant-call admission", () => {
     expect(out.released.sort()).toEqual(leftovers.sort());
     const running = (await w.jobs.get(ids[10]!))!;
     expect(await w.ledger.reservationStatus(reservationIdFor(running))).toBe("open");
+  });
+});
+
+describe("sweep and ended instances (M5)", () => {
+  it("sweep: 20 ended instances in one page stay under the call budget", async () => {
+    const w = world();
+    const ids = await submitMany(w, 20);
+    for (const id of ids) {
+      const j = (await w.jobs.get(id))!;
+      await w.ledger.reserve({ id: reservationIdFor(j), pool: "ingest", apiKey: j.apiKey, amountMn: 1_000 });
+      await w.jobs.put({ ...j, state: "running" });
+      w.statuses.set(instanceIdFor(j), "errored");
+    }
+    const { c, deps } = counted(w);
+    const out = await onSweep(deps);
+    expect(c.n).toBeLessThanOrEqual(10);
+    expect(out.ended.sort()).toEqual(ids.slice().sort());
+    expect(out.released.length).toBe(20);
+    for (const id of ids) expect((await w.jobs.get(id))!.state).toBe("failed");
   });
 });
 

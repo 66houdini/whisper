@@ -1,5 +1,5 @@
 /** A small in-memory world for core admission and ingest tests. */
-import { onIngestRequest, onQueueMessage, type AdmissionDeps } from "../../src/core/admission";
+import { onIngestRequest, onQueueMessage, type AdmissionDeps, type InstanceStatus } from "../../src/core/admission";
 import { declaredAudio, type ChunkAudio, type ChunkManifest } from "../../src/core/chunking";
 import { fakeClock } from "../../src/core/clock";
 import { sha256Hex } from "../../src/core/ids";
@@ -30,6 +30,8 @@ export function world(opts: { visibility?: (id: string, writeNo: number) => numb
   /** Every start requested, including re-issued ones (the real createBatch ignores ids that exist). */
   const started: { instanceId: string; jobId: string; runNo: number }[] = [];
   const enqueued: string[] = [];
+  /** Instance statuses a test sets; a started instance is otherwise running, any other id unknown. */
+  const statuses = new Map<string, InstanceStatus>();
   const admission: AdmissionDeps = {
     jobs,
     ledger,
@@ -38,6 +40,7 @@ export function world(opts: { visibility?: (id: string, writeNo: number) => numb
     startWorkflows: async (items) => {
       started.push(...items);
     },
+    instanceStatus: async (ids) => ids.map((id) => statuses.get(id) ?? (started.some((s) => s.instanceId === id) ? "running" : "unknown")),
     enqueue: async (jobId) => {
       enqueued.push(jobId);
     },
@@ -52,5 +55,5 @@ export function world(opts: { visibility?: (id: string, writeNo: number) => numb
     if (out !== "started") throw new Error(`expected started, got ${out}`);
     return r.jobId;
   };
-  return { clock, jobs, objects, vectors, ledger, models, started, enqueued, admission, deps, submit, admitted };
+  return { clock, jobs, objects, vectors, ledger, models, started, enqueued, statuses, admission, deps, submit, admitted };
 }

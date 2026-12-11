@@ -14,6 +14,7 @@ import { VectorizeStore } from "./adapters/vectorize-store";
 import { workflowStepRunner, type WorkflowStepLike } from "./adapters/workflow-step";
 import { WorkersAiModelClient } from "./adapters/workers-ai";
 import { onQueueMessage, onReset, onSweep, type AdmissionDeps } from "./core/admission";
+import { instanceStatuses } from "./adapters/workflow-status";
 import { DEFAULT_INGEST_CONFIG, runIngest, type IngestDeps } from "./core/ingest";
 import { DEFAULT_LEDGER_CONFIG, type LedgerState, type Ok, type Pool } from "./core/ledger-math";
 import type { Ledger } from "./core/ports";
@@ -174,6 +175,7 @@ function wire(env: Env) {
         for (const e of r.errors) if (e.code !== DUPLICATE_INSTANCE) console.error(JSON.stringify({ event: "workflow_create_failed", id: e.id, code: e.code, message: e.message }));
       }
     },
+    instanceStatus: (ids) => instanceStatuses(env.INGEST, ids),
     enqueue: async (jobId) => {
       await env.INGEST_QUEUE.send({ jobId });
     },

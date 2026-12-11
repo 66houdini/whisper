@@ -1,3 +1,4 @@
+import { instanceStatuses } from "../../src/adapters/workflow-status";
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { D1JobStore } from "../../src/adapters/d1-job-store";
@@ -164,5 +165,22 @@ describe("WorkersAiModelClient", () => {
   it("a thrown provider error reaches the caller as a ModelError", async () => {
     const { client } = await clientWith(() => new Error("AiError: 5006: bad input"));
     await expect(client.transcribe({ jobId: "j", audioKey: "audio/h/0", chunk, audioSha256: PIN, measuredSec: 60 })).rejects.toMatchObject({ kind: "invalid_input" });
+  });
+});
+
+describe("instanceStatuses (Workflows binding)", () => {
+  it("reads each instance's status, index-aligned", async () => {
+    const binding = { get: async (id: string) => ({ status: async () => ({ status: id === "a" ? "errored" : "complete" }) }) };
+    expect(await instanceStatuses(binding, ["a", "b"])).toEqual(["errored", "complete"]);
+  });
+
+  it("a get that throws is unknown (only an idempotent start follows); an unreadable or unfamiliar status is running", async () => {
+    const binding = {
+      get: async (id: string) => {
+        if (id === "gone") throw new Error("instance.not_found");
+        return { status: async () => (id === "broken" ? Promise.reject(new Error("internal")) : { status: "somethingNew" }) };
+      },
+    };
+    expect(await instanceStatuses(binding, ["gone", "broken", "odd"])).toEqual(["unknown", "running", "running"]);
   });
 });

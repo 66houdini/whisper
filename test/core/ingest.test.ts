@@ -39,6 +39,7 @@ function world(opts: { visibility?: (id: string, writeNo: number) => number | nu
     ledger,
     clock,
     scheduler: DEFAULT_SCHEDULER_CONFIG,
+    instanceStatus: async (ids) => ids.map(() => "running" as const),
     startWorkflows: async (items) => {
       started.push(...items.map(({ instanceId, jobId }) => ({ instanceId, jobId })));
     },
