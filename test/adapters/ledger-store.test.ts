@@ -36,13 +36,13 @@ describe("LedgerStore (the ledger Durable Object's state)", () => {
     expect(await b.openReservations()).toEqual(["j:run1"]);
   });
 
-  it("writes one row per call (well inside the Free plan's 100,000 rows written a day)", async () => {
+  it("writes one row per changing call, none for reads (well inside the Free plan's 100,000 rows written a day)", async () => {
     const sql = sqlOver(new DatabaseSync(":memory:"));
     const s = new LedgerStore(sql, DEFAULT_LEDGER_CONFIG, fakeClock(0));
     const before = sql.writes;
     await s.reserve({ id: "r", pool: "ingest", apiKey: "k", amountMn: 1_000 });
     await s.ingestAvailableMn();
-    expect(sql.writes - before).toBe(2);
+    expect(sql.writes - before).toBe(1);
   });
 
   it("summarises the day for the budget endpoint", async () => {
@@ -56,5 +56,42 @@ describe("LedgerStore (the ledger Durable Object's state)", () => {
       queryAvailableN: 2_000,
       openReservations: 1,
     });
+  });
+});
+
+describe("LedgerStore: review fixes", () => {
+  const clock = fakeClock(Date.UTC(2026, 11, 11, 10));
+
+  it("a failed write leaves no unsaved change in memory", async () => {
+    const sql = sqlOver(new DatabaseSync(":memory:"));
+    let failWrites = false;
+    const flaky: SqlLike = {
+      exec(q, ...b) {
+        if (failWrites && q.startsWith("INSERT")) throw new Error("SQLITE_TOOBIG");
+        return sql.exec(q, ...b);
+      },
+    };
+    const store = new LedgerStore(flaky, DEFAULT_LEDGER_CONFIG, clock);
+    await store.reserve({ id: "r1", pool: "ingest", apiKey: "k", amountMn: 1_000 });
+    failWrites = true;
+    await expect(store.reserve({ id: "r2", pool: "ingest", apiKey: "k", amountMn: 1_000 })).rejects.toThrow(/TOOBIG/);
+    failWrites = false;
+    expect(await store.reservationStatus("r2")).toBe("none");
+    expect(await store.reservationStatus("r1")).toBe("open");
+  });
+
+  it("read-only calls do not rewrite the state", async () => {
+    const sql = sqlOver(new DatabaseSync(":memory:"));
+    const store = new LedgerStore(sql, DEFAULT_LEDGER_CONFIG, clock);
+    await store.reserve({ id: "r1", pool: "ingest", apiKey: "k", amountMn: 1_000 });
+    const before = sql.writes;
+    await store.reservationStatus("r1");
+    await store.admissionView({ apiKeys: ["k"], reservationIds: ["r1"] });
+    await store.openReservations();
+    await store.ingestAvailableMn();
+    await store.keyAvailableMn("k");
+    await store.snapshot();
+    await store.summary();
+    expect(sql.writes).toBe(before);
   });
 });

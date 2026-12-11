@@ -11,7 +11,7 @@
  */
 import { onIngestRequest, onRetry, type AdmissionDeps } from "../core/admission";
 import { MAX_CHUNKS, validateManifest, type ChunkManifest } from "../core/chunking";
-import { isContentHash } from "../core/ids";
+import { isContentHash, jobIdFor } from "../core/ids";
 import { DEFAULT_INGEST_CONFIG } from "../core/ingest";
 import type { R2Like } from "./bindings";
 import type { LedgerSummary } from "./ledger-store";
@@ -24,14 +24,17 @@ export interface ApiDeps {
   budget(): Promise<LedgerSummary>;
 }
 
-/** Largest chunk accepted: 120 s of 32 kbps mono MP3 is about 0.5 MB; WAV chunks up to ~4 MB. */
-const MAX_CHUNK_BYTES = 25_000_000;
+/**
+ * Largest chunk accepted: about the largest audio the transcriber took in the M0 spike
+ * (limits.ts whisperTurbo.maxRequestBytes, 2.56 MB as base64). 120 s of 32 kbps mono MP3 is ~0.5 MB.
+ */
+export const MAX_CHUNK_BYTES = 1_900_000;
 
 const json = (body: unknown, status = 200) => Response.json(body, { status });
 const error = (status: number, message: string, extra: Record<string, unknown> = {}) => json({ error: message, ...extra }, status);
 
 /** Compares two strings in time that does not depend on where they first differ. */
-function sameSecret(a: string, b: string): boolean {
+export function sameSecret(a: string, b: string): boolean {
   const x = new TextEncoder().encode(a);
   const y = new TextEncoder().encode(b);
   let diff = x.length ^ y.length;
@@ -41,10 +44,25 @@ function sameSecret(a: string, b: string): boolean {
 
 function tenantOf(req: Request, keys: Record<string, string>): string | null {
   const m = /^Bearer (.+)$/.exec(req.headers.get("authorization") ?? "");
-  if (!m) return null;
+  if (!m || typeof keys !== "object" || keys === null) return null;
   let found: string | null = null;
-  for (const [name, token] of Object.entries(keys)) if (sameSecret(m[1]!, token)) found = name;
+  for (const [name, token] of Object.entries(keys)) if (typeof token === "string" && sameSecret(m[1]!, token)) found = name;
   return found;
+}
+
+function isManifestShaped(x: unknown): x is ChunkManifest {
+  if (typeof x !== "object" || x === null) return false;
+  const m = x as Record<string, unknown>;
+  return (
+    typeof m["contentHash"] === "string" &&
+    typeof m["totalSec"] === "number" &&
+    Array.isArray(m["chunks"]) &&
+    m["chunks"].every((c: unknown) => {
+      if (typeof c !== "object" || c === null) return false;
+      const r = c as Record<string, unknown>;
+      return typeof r["index"] === "number" && typeof r["startSec"] === "number" && typeof r["durationSec"] === "number";
+    })
+  );
 }
 
 async function listChunkIndices(bucket: R2Like, contentHash: string): Promise<Set<number>> {
@@ -76,10 +94,13 @@ export async function handleApi(req: Request, deps: ApiDeps): Promise<Response> 
     const length = Number(req.headers.get("content-length"));
     if (!(length > 0) || length > MAX_CHUNK_BYTES) return error(400, `content-length must be 1..${MAX_CHUNK_BYTES} bytes`);
     if (!req.body) return error(400, "empty body");
+    // The audio of a job that exists is fixed unless that job failed (a retry may follow a re-upload).
+    const existing = await jobs.get(jobIdFor(hash));
+    if (existing && existing.state !== "failed") return error(409, "this audio belongs to a job that has not failed; it cannot be replaced");
     try {
       await deps.bucket.put(`audio/${hash}/${index}`, req.body, { sha256 });
-    } catch (e) {
-      return error(400, `chunk rejected by storage: ${e instanceof Error ? e.message : String(e)}`);
+    } catch {
+      return error(400, "chunk rejected by storage (most often: it does not match x-chunk-sha256)");
     }
     return json({ stored: `audio/${hash}/${index}` }, 201);
   }
@@ -91,6 +112,7 @@ export async function handleApi(req: Request, deps: ApiDeps): Promise<Response> 
     } catch {
       return error(400, "body must be JSON: { manifest }");
     }
+    if (!isManifestShaped(manifest)) return error(400, "manifest must be { contentHash, totalSec, chunks: [{ index, startSec, durationSec }] }");
     const v = validateManifest(manifest);
     if (!v.ok) return error(400, v.error);
     const present = await listChunkIndices(deps.bucket, manifest.contentHash);
@@ -105,7 +127,8 @@ export async function handleApi(req: Request, deps: ApiDeps): Promise<Response> 
   m = /^\/v1\/jobs\/([^/]+)$/.exec(pathname);
   if (m && req.method === "GET") {
     const job = await jobs.get(m[1]!);
-    if (!job) return error(404, "no such job");
+    // Another key's job is reported as absent, not as forbidden.
+    if (!job || job.apiKey !== tenant) return error(404, "no such job");
     return json({
       id: job.id,
       state: job.state,
@@ -122,6 +145,8 @@ export async function handleApi(req: Request, deps: ApiDeps): Promise<Response> 
 
   m = /^\/v1\/jobs\/([^/]+)\/retry$/.exec(pathname);
   if (m && req.method === "POST") {
+    const job = await jobs.get(m[1]!);
+    if (!job || job.apiKey !== tenant) return error(404, "no such job");
     const r = await onRetry({ jobId: m[1]! }, deps.admission);
     if (r.ok) return json({ retried: m[1] }, 202);
     return error(r.error === "unknown job" ? 404 : 409, r.error);

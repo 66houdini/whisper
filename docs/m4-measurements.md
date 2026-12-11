@@ -16,11 +16,14 @@ fourth step.
 | `d1-3`: 45 D1 queries | ok |
 | `r2-120`: 120 R2 reads | ok |
 
-- **D1's 50-queries-per-invocation limit resets per Workflow step.** 135 queries ran in one
+- **D1's 50-queries-per-invocation limit does not span a whole instance.** 135 queries ran in one
   instance, 45 per step.
-- **R2 reads do not count toward that limit.** This matches the docs: 1,000 calls per invocation to
-  Cloudflare's own services.
-- The simulator's 50-calls-per-step budget is therefore a safe, conservative bound.
+- **What this does not show:** no step went over 50, so this does not tell "the limit applies per
+  step" apart from "the limit is not enforced inside Workflows". The design keeps every step under 50
+  either way.
+- **120 R2 reads succeeded in one step.** That is consistent with the documented 1,000 calls per
+  invocation to Cloudflare's own services.
+- The simulator's 50-calls-per-step budget therefore stays the bound the design keeps to.
 
 ## A real ingest through the CLI
 
@@ -52,9 +55,27 @@ CPU per invocation, from `wrangler tail`:
 - A chunk uploaded with a wrong `x-chunk-sha256` was rejected by R2. The error was 10037, "The
   SHA-256 checksum you specified did not match what we received", and the API returned 400.
 - The same bytes with the correct hash were stored (201).
-- Upload integrity is therefore enforced by R2 at no CPU cost to the Worker.
+- So R2 checks each chunk against the hash the client sends with it, at no CPU cost to the Worker.
+  Nothing checks the chunks against the manifest's `contentHash`, or checks that each chunk's real
+  length matches its declared `durationSec`. See "Known gaps" below.
 
 ## Spend
 
 - About 202 N for the measured ingest. The probe and the integrity check cost nothing.
 - The Workers AI dashboard figure for the day has not been read yet.
+
+## Known gaps found in the M4 review (not fixed in M4)
+
+- **The server trusts the client's description of its audio.**
+  - `contentHash` is whatever the client says.
+  - Each chunk's `durationSec` is not checked against the audio, so the budget estimate rests on
+    what the client declares.
+  - Whisper bills for the real audio and the ledger records what it reports, but a chunk longer
+    than declared can push one attempt past its estimate.
+  - With a single key holder (the owner) this is a known limit, not an exposure.
+- **The first key to post a manifest owns that content hash.** Another key could claim a file's
+  hash first.
+- **A Workflow instance that the platform ends** (errored or terminated, not a step failure) leaves
+  its job `running` and its budget hold open. The sweep does not yet check instance status.
+- **The CLI's cut points are not measured.** Input seeking on MP3 and encoder priming may shift a
+  chunk's audio by tens of milliseconds against its declared `startSec`.

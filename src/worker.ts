@@ -7,7 +7,7 @@ import { DurableObject, WorkflowEntrypoint, type WorkflowEvent, type WorkflowSte
 import { NonRetryableError } from "cloudflare:workflows";
 import type { AiLike, D1Like, R2Like, VectorizeLike } from "./adapters/bindings";
 import { D1JobStore } from "./adapters/d1-job-store";
-import { handleApi } from "./adapters/http-api";
+import { handleApi, sameSecret } from "./adapters/http-api";
 import { LedgerStore, type LedgerSummary } from "./adapters/ledger-store";
 import { R2ObjectStore } from "./adapters/r2-object-store";
 import { VectorizeStore } from "./adapters/vectorize-store";
@@ -40,6 +40,12 @@ export interface Env {
 }
 
 const clock = { nowMs: () => Date.now() };
+
+/** createBatch's per-instance error code for an id that already exists (limits.ts workflows.createDuplicate). */
+const DUPLICATE_INSTANCE = 10405;
+/** Must match the crons in wrangler.jsonc. */
+const RESET_CRON = "0 0 * * *";
+const SWEEP_CRON = "*/15 * * * *";
 
 // ---------- the ledger: one global Durable Object ----------
 
@@ -159,10 +165,13 @@ function wire(env: Env) {
     ledger,
     clock,
     scheduler: DEFAULT_SCHEDULER_CONFIG,
-    // createBatch takes up to 100 instances and reports ids that already exist instead of throwing.
+    // createBatch takes up to 100 instances and reports per-instance errors instead of throwing. An id
+    // that already exists (10405) is the expected case on a re-issued start; anything else is logged,
+    // and the job stays running for the sweep to start again.
     startWorkflows: async (items) => {
       for (let i = 0; i < items.length; i += 100) {
-        await env.INGEST.createBatch({ instances: items.slice(i, i + 100).map((x) => ({ id: x.instanceId, params: { jobId: x.jobId, runNo: x.runNo } })) });
+        const r = await env.INGEST.createBatch({ instances: items.slice(i, i + 100).map((x) => ({ id: x.instanceId, params: { jobId: x.jobId, runNo: x.runNo } })) });
+        for (const e of r.errors) if (e.code !== DUPLICATE_INSTANCE) console.error(JSON.stringify({ event: "workflow_create_failed", id: e.id, code: e.code, message: e.message }));
       }
     },
     enqueue: async (jobId) => {
@@ -230,15 +239,21 @@ export default {
     try {
       apiKeys = JSON.parse(env.API_KEYS) as Record<string, string>;
     } catch {
-      return Response.json({ error: "server has no API keys configured" }, { status: 503 });
+      return Response.json({ error: "service unavailable" }, { status: 503 });
     }
     // Measurement probe, behind the same API keys.
     if (url.pathname.startsWith("/v1/debug/probe") && env.PROBES === "1") {
-      const authorised = Object.values(apiKeys).some((t) => req.headers.get("authorization") === `Bearer ${t}`);
+      const given = /^Bearer (.+)$/.exec(req.headers.get("authorization") ?? "")?.[1] ?? "";
+      let authorised = false;
+      for (const t of Object.values(apiKeys)) if (typeof t === "string" && sameSecret(given, t)) authorised = true;
       if (!authorised) return Response.json({ error: "missing or invalid API key" }, { status: 401 });
       if (req.method === "POST") return Response.json({ id: (await env.PROBE.create()).id });
       const id = url.pathname.split("/").pop()!;
-      return Response.json(await (await env.PROBE.get(id)).status());
+      try {
+        return Response.json(await (await env.PROBE.get(id)).status());
+      } catch {
+        return Response.json({ error: "no such probe" }, { status: 404 });
+      }
     }
     return handleApi(req, { apiKeys, bucket: env.OBJECTS, admission, budget: () => ledger.summary() });
   },
@@ -251,11 +266,13 @@ export default {
 
   async scheduled(event: ScheduledController, env: Env): Promise<void> {
     const { admission, ledger } = wire(env);
-    if (event.cron === "0 0 * * *") {
+    if (event.cron === RESET_CRON) {
       await onReset(admission);
-    } else {
+    } else if (event.cron === SWEEP_CRON) {
       await ledger.expireAttempts();
       await onSweep(admission);
+    } else {
+      throw new Error(`unknown cron "${event.cron}": update RESET_CRON/SWEEP_CRON to match wrangler.jsonc`);
     }
   },
 } satisfies ExportedHandler<Env, { jobId: string }>;

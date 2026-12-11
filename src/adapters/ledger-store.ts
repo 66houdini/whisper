@@ -44,15 +44,28 @@ export class LedgerStore implements Ledger {
     return this.inner;
   }
 
-  /** Runs one ledger call and saves the state it leaves (every call may roll the day over). */
+  /**
+   * Runs one ledger call and saves the state it leaves (every call may roll the day over). If the
+   * write fails the in-memory state is dropped, so the change the caller saw fail is not saved later.
+   */
   private async op<T>(f: (l: LocalLedger) => Promise<T>): Promise<T> {
     const l = this.load();
     const r = await f(l);
-    this.sql.exec(
-      "INSERT INTO ledger_state (id, json) VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET json = excluded.json",
-      JSON.stringify(l.exportState()),
-    );
+    try {
+      this.sql.exec(
+        "INSERT INTO ledger_state (id, json) VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET json = excluded.json",
+        JSON.stringify(l.exportState()),
+      );
+    } catch (e) {
+      this.inner = undefined;
+      throw e;
+    }
     return r;
+  }
+
+  /** Runs a call that changes nothing but a day rollover, which replays identically after a reload. */
+  private read<T>(f: (l: LocalLedger) => Promise<T>): Promise<T> {
+    return f(this.load());
   }
 
   reserve(a: { id: string; pool: Pool; apiKey: string; amountMn: number }): Promise<Ok> {
@@ -74,10 +87,10 @@ export class LedgerStore implements Ledger {
     return this.op((l) => l.release(a));
   }
   reservationStatus(id: string): Promise<"open" | "released" | "none"> {
-    return this.op((l) => l.reservationStatus(id));
+    return this.read((l) => l.reservationStatus(id));
   }
   admissionView(a: { apiKeys: string[]; reservationIds: string[] }) {
-    return this.op((l) => l.admissionView(a));
+    return this.read((l) => l.admissionView(a));
   }
   reserveMany(items: { id: string; pool: Pool; apiKey: string; amountMn: number }[]): Promise<Ok[]> {
     return this.op((l) => l.reserveMany(items));
@@ -86,21 +99,21 @@ export class LedgerStore implements Ledger {
     return this.op((l) => l.releaseMany(ids));
   }
   openReservations(): Promise<string[]> {
-    return this.op((l) => l.openReservations());
+    return this.read((l) => l.openReservations());
   }
   ingestAvailableMn(): Promise<number> {
-    return this.op((l) => l.ingestAvailableMn());
+    return this.read((l) => l.ingestAvailableMn());
   }
   keyAvailableMn(apiKey: string): Promise<number> {
-    return this.op((l) => l.keyAvailableMn(apiKey));
+    return this.read((l) => l.keyAvailableMn(apiKey));
   }
   snapshot(): Promise<LedgerState> {
-    return this.op((l) => l.snapshot());
+    return this.read((l) => l.snapshot());
   }
 
   /** Today's budget at a glance, for GET /v1/budget. */
   summary(): Promise<LedgerSummary> {
-    return this.op(async (l) => {
+    return this.read(async (l) => {
       const s = await l.snapshot();
       return {
         day: s.day,

@@ -100,3 +100,68 @@ describe("HTTP API", () => {
     expect((await api().call("GET", "/v1/nope")).status).toBe(404);
   });
 });
+
+describe("HTTP API: review fixes", () => {
+  const up = { "x-chunk-sha256": "a".repeat(64), "content-length": "1" };
+  function twoTenants() {
+    const t = api();
+    t.deps.apiKeys = { alice: TOKEN, mallory: "mallory-token" };
+    const as = (token: string) => (method: string, path: string, body?: unknown, headers: Record<string, string> = {}) =>
+      handleApi(
+        new Request(`https://x${path}`, {
+          method,
+          headers: { authorization: `Bearer ${token}`, ...headers },
+          ...(body === undefined ? {} : { body: (body instanceof Uint8Array ? body : JSON.stringify(body)) as BodyInit }),
+        }),
+        t.deps,
+      );
+    return { ...t, alice: as(TOKEN), mallory: as("mallory-token") };
+  }
+
+  it("a key sees and retries only its own jobs", async () => {
+    const { alice, mallory, w } = twoTenants();
+    await alice("PUT", `/v1/audio/${H}/0`, new Uint8Array([0]), up);
+    const { jobId } = (await (await alice("POST", "/v1/ingest", { manifest: { contentHash: H, totalSec: 60, chunks: planChunks(60) } })).json()) as { jobId: string };
+    const job = (await w.jobs.get(jobId))!;
+    await w.jobs.put({ ...job, state: "failed", failure: { step: "verify:0", error: "x" } });
+    expect((await mallory("GET", `/v1/jobs/${jobId}`)).status).toBe(404);
+    expect((await mallory("POST", `/v1/jobs/${jobId}/retry`)).status).toBe(404);
+    expect((await alice("GET", `/v1/jobs/${jobId}`)).status).toBe(200);
+  });
+
+  it("refuses to overwrite the audio of a job that exists and has not failed", async () => {
+    const { alice, mallory } = twoTenants();
+    await alice("PUT", `/v1/audio/${H}/0`, new Uint8Array([0]), up);
+    await alice("POST", "/v1/ingest", { manifest: { contentHash: H, totalSec: 60, chunks: planChunks(60) } });
+    expect((await mallory("PUT", `/v1/audio/${H}/0`, new Uint8Array([9]), up)).status).toBe(409);
+  });
+
+  it("rejects chunks larger than the transcriber accepts", async () => {
+    const { call } = api();
+    const res = await call("PUT", `/v1/audio/${H}/0`, new Uint8Array([1]), { "x-chunk-sha256": "a".repeat(64), "content-length": "2000000" });
+    expect(res.status).toBe(400);
+  });
+
+  it("answers malformed manifests with 400, not an exception", async () => {
+    const { call } = api();
+    for (const body of [{}, { manifest: null }, { manifest: { contentHash: H, totalSec: 60, chunks: [null] } }, { manifest: { contentHash: H, totalSec: 60, chunks: "x" } }]) {
+      expect((await call("POST", "/v1/ingest", body)).status, JSON.stringify(body)).toBe(400);
+    }
+  });
+
+  it("does not pass storage error text to the caller", async () => {
+    const { call, bucket } = api();
+    bucket.put = async () => {
+      throw new Error("put: internal detail 10037");
+    };
+    const res = await call("PUT", `/v1/audio/${H}/0`, new Uint8Array([1]), up);
+    expect(res.status).toBe(400);
+    expect(await res.text()).not.toMatch(/internal detail/);
+  });
+
+  it("treats a malformed key configuration as no keys", async () => {
+    const { deps } = api();
+    const res = await handleApi(new Request("https://x/v1/budget", { headers: { authorization: `Bearer ${TOKEN}` } }), { ...deps, apiKeys: null as unknown as Record<string, string> });
+    expect(res.status).toBe(401);
+  });
+});
