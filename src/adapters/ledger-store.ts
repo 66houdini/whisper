@@ -1,19 +1,27 @@
 /**
- * The ledger's state inside a Durable Object: the M1 ledger, kept in memory and written back to the
- * object's SQLite storage after every call. A Durable Object runs one call at a time, so each ledger
- * operation is atomic; after an eviction the next call reloads the saved state.
+ * The ledger's state inside a Durable Object (M5). The M1 ledger runs in memory; after each call that
+ * changes it, only the records that changed are written, one row each, in one transaction. A Durable
+ * Object runs one call at a time, so each ledger operation is atomic; after an eviction the next call
+ * reloads every row.
  *
- * Basic version for M4 (moved forward from M5 with the owner's approval): the whole state is one row.
- * M5 adds per-row storage and the concurrency tests.
+ * Tables: ledger_meta (one row), ledger_key_committed, ledger_reservations, ledger_attempts. A ledger
+ * saved by M4 as one JSON row (ledger_state) is split into rows on first load, and that table dropped.
  */
 import type { Clock } from "../core/clock";
 import { LocalLedger } from "../core/ledger";
-import { availableMn, reservedMn, type LedgerConfig, type LedgerState, type Ok, type Pool } from "../core/ledger-math";
+import { diffLedger, type LedgerDiff } from "../core/ledger-diff";
+import { availableMn, reservedMn, type Attempt, type LedgerConfig, type LedgerState, type Ok, type Pool, type Reservation } from "../core/ledger-math";
 import type { Ledger } from "../core/ports";
 
 /** The part of a Durable Object's SqlStorage the store uses. */
 export interface SqlLike {
   exec(query: string, ...bindings: (string | number | null)[]): { toArray(): Record<string, unknown>[] };
+}
+
+/** The part of DurableObjectStorage the store uses. */
+export interface StorageLike {
+  sql: SqlLike;
+  transactionSync<T>(fn: () => T): T;
 }
 
 export interface LedgerSummary {
@@ -25,39 +33,99 @@ export interface LedgerSummary {
   openReservations: number;
 }
 
+/** What empty storage holds, as a state: diffing against it writes everything. */
+const NOTHING_SAVED: LedgerState = { day: "", committedMn: { ingest: 0, query: 0 }, overrunMn: 0, keyCommittedMn: {}, reservations: {}, attempts: {} };
+
 export class LedgerStore implements Ledger {
   private inner: LocalLedger | undefined;
+  /** The state as last written to storage. */
+  private saved: LedgerState | undefined;
 
   constructor(
-    private readonly sql: SqlLike,
+    private readonly storage: StorageLike,
     private readonly cfg: LedgerConfig,
     private readonly clock: Clock,
   ) {
-    sql.exec("CREATE TABLE IF NOT EXISTS ledger_state (id INTEGER PRIMARY KEY CHECK (id = 1), json TEXT NOT NULL)");
+    const sql = storage.sql;
+    sql.exec("CREATE TABLE IF NOT EXISTS ledger_meta (id INTEGER PRIMARY KEY CHECK (id = 1), day TEXT NOT NULL, committed_ingest INTEGER NOT NULL, committed_query INTEGER NOT NULL, overrun INTEGER NOT NULL)");
+    sql.exec("CREATE TABLE IF NOT EXISTS ledger_key_committed (api_key TEXT PRIMARY KEY, mn INTEGER NOT NULL)");
+    sql.exec("CREATE TABLE IF NOT EXISTS ledger_reservations (id TEXT PRIMARY KEY, json TEXT NOT NULL)");
+    sql.exec("CREATE TABLE IF NOT EXISTS ledger_attempts (id TEXT PRIMARY KEY, json TEXT NOT NULL)");
+  }
+
+  private readSaved(): LedgerState {
+    const sql = this.storage.sql;
+    const meta = sql.exec("SELECT day, committed_ingest, committed_query, overrun FROM ledger_meta WHERE id = 1").toArray()[0];
+    if (!meta) return NOTHING_SAVED;
+    const state: LedgerState = {
+      day: String(meta["day"]),
+      committedMn: { ingest: Number(meta["committed_ingest"]), query: Number(meta["committed_query"]) },
+      overrunMn: Number(meta["overrun"]),
+      keyCommittedMn: {},
+      reservations: {},
+      attempts: {},
+    };
+    for (const r of sql.exec("SELECT api_key, mn FROM ledger_key_committed").toArray()) state.keyCommittedMn[String(r["api_key"])] = Number(r["mn"]);
+    for (const r of sql.exec("SELECT id, json FROM ledger_reservations").toArray()) state.reservations[String(r["id"])] = JSON.parse(String(r["json"])) as Reservation;
+    for (const r of sql.exec("SELECT id, json FROM ledger_attempts").toArray()) state.attempts[String(r["id"])] = JSON.parse(String(r["json"])) as Attempt;
+    return state;
+  }
+
+  private write(d: LedgerDiff): void {
+    const sql = this.storage.sql;
+    for (const r of d.reservations.upsert) sql.exec("INSERT INTO ledger_reservations (id, json) VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET json = excluded.json", r.id, JSON.stringify(r));
+    for (const id of d.reservations.delete) sql.exec("DELETE FROM ledger_reservations WHERE id = ?", id);
+    for (const a of d.attempts.upsert) sql.exec("INSERT INTO ledger_attempts (id, json) VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET json = excluded.json", a.id, JSON.stringify(a));
+    for (const id of d.attempts.delete) sql.exec("DELETE FROM ledger_attempts WHERE id = ?", id);
+    for (const [k, mn] of d.keyCommitted.upsert) sql.exec("INSERT INTO ledger_key_committed (api_key, mn) VALUES (?, ?) ON CONFLICT(api_key) DO UPDATE SET mn = excluded.mn", k, mn);
+    for (const k of d.keyCommitted.delete) sql.exec("DELETE FROM ledger_key_committed WHERE api_key = ?", k);
+    if (d.meta) {
+      sql.exec(
+        "INSERT INTO ledger_meta (id, day, committed_ingest, committed_query, overrun) VALUES (1, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET day = excluded.day, committed_ingest = excluded.committed_ingest, committed_query = excluded.committed_query, overrun = excluded.overrun",
+        d.meta.day,
+        d.meta.committedMn.ingest,
+        d.meta.committedMn.query,
+        d.meta.overrunMn,
+      );
+    }
+  }
+
+  /** Splits an M4 single-row ledger into rows, once. */
+  private migrateM4(): void {
+    const sql = this.storage.sql;
+    if (!sql.exec("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'ledger_state'").toArray().length) return;
+    this.storage.transactionSync(() => {
+      const row = sql.exec("SELECT json FROM ledger_state WHERE id = 1").toArray()[0];
+      if (row) this.write(diffLedger(this.readSaved(), JSON.parse(String(row["json"])) as LedgerState));
+      sql.exec("DROP TABLE ledger_state");
+    });
   }
 
   private load(): LocalLedger {
     if (!this.inner) {
-      const row = this.sql.exec("SELECT json FROM ledger_state WHERE id = 1").toArray()[0];
-      this.inner = new LocalLedger(this.cfg, this.clock, row ? (JSON.parse(String(row["json"])) as LedgerState) : undefined);
+      this.migrateM4();
+      const saved = this.readSaved();
+      this.inner = new LocalLedger(this.cfg, this.clock, saved === NOTHING_SAVED ? undefined : saved);
+      this.saved = saved;
     }
     return this.inner;
   }
 
   /**
-   * Runs one ledger call and saves the state it leaves (every call may roll the day over). If the
-   * write fails the in-memory state is dropped, so the change the caller saw fail is not saved later.
+   * Runs one ledger call and writes the rows it changed (every call may roll the day over), in one
+   * transaction. If the write fails, memory is dropped so the change the caller saw fail is not saved
+   * later.
    */
   private async op<T>(f: (l: LocalLedger) => Promise<T>): Promise<T> {
     const l = this.load();
     const r = await f(l);
     try {
-      this.sql.exec(
-        "INSERT INTO ledger_state (id, json) VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET json = excluded.json",
-        JSON.stringify(l.exportState()),
-      );
+      const now = l.exportState();
+      this.storage.transactionSync(() => this.write(diffLedger(this.saved!, now)));
+      this.saved = now;
     } catch (e) {
       this.inner = undefined;
+      this.saved = undefined;
       throw e;
     }
     return r;

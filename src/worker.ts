@@ -53,7 +53,7 @@ export class LedgerDO extends DurableObject<Env> {
   private readonly store: LedgerStore;
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
-    this.store = new LedgerStore(ctx.storage.sql, DEFAULT_LEDGER_CONFIG, clock);
+    this.store = new LedgerStore({ sql: ctx.storage.sql, transactionSync: (fn) => ctx.storage.transactionSync(fn) }, DEFAULT_LEDGER_CONFIG, clock);
   }
   reserve(a: { id: string; pool: Pool; apiKey: string; amountMn: number }) {
     return this.store.reserve(a);
