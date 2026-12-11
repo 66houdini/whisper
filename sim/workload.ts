@@ -1,5 +1,5 @@
 /** A seeded upload workload: bursty arrivals over several days, long-tailed lengths, uneven tenants, some duplicates. */
-import type { ChunkManifest } from "../src/core/chunking";
+import { planChunks, type ChunkManifest } from "../src/core/chunking";
 import { DAY_MS } from "../src/core/clock";
 import { sha256Hex } from "../src/core/ids";
 import type { Rng } from "../src/core/prng";
@@ -12,22 +12,11 @@ export interface Upload {
   duplicate: boolean;
 }
 
-export const CHUNK_SEC = 120;
-export const OVERLAP_SEC = 2;
 export const MAX_MINUTES = 56;
 
-/** Pre-splits a file the way the CLI will: 120 s chunks, 2 s overlap, a shorter last chunk. */
+/** Pre-splits a file exactly as the upload CLI does. */
 export function manifestFor(contentHash: string, totalSec: number): ChunkManifest {
-  const chunks = [];
-  for (let s = 0, i = 0; ; i++) {
-    if (totalSec - s <= CHUNK_SEC) {
-      chunks.push({ index: i, startSec: s, durationSec: totalSec - s });
-      break;
-    }
-    chunks.push({ index: i, startSec: s, durationSec: CHUNK_SEC });
-    s += CHUNK_SEC - OVERLAP_SEC;
-  }
-  return { contentHash, totalSec, chunks };
+  return { contentHash, totalSec, chunks: planChunks(totalSec) };
 }
 
 export function generateWorkload(rng: Rng, seed: number, startMs: number, days: number): Upload[] {
