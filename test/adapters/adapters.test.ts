@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { D1JobStore } from "../../src/adapters/d1-job-store";
 import { R2ObjectStore } from "../../src/adapters/r2-object-store";
@@ -70,10 +71,12 @@ describe("VectorizeStore", () => {
 const models = DEFAULT_INGEST_CONFIG.models;
 const pricing = DEFAULT_INGEST_CONFIG.pricing;
 const chunk = { index: 0, startSec: 120, durationSec: 60 };
+const AUDIO = new Uint8Array([0, 1, 2, 250, 251, 255]);
+const PIN = createHash("sha256").update(AUDIO).digest("hex");
 
 async function clientWith(answer: (model: string, input: unknown) => unknown) {
   const r2 = fakeR2();
-  await r2.put("audio/h/0", new Uint8Array([0, 1, 2, 250, 251, 255]).buffer);
+  await r2.put("audio/h/0", AUDIO.slice().buffer, { sha256: PIN, customMetadata: { sha256: PIN, durationSec: "60" } });
   const ai = fakeAi(answer);
   return { ai, client: new WorkersAiModelClient(ai, r2, models, pricing) };
 }
@@ -86,26 +89,43 @@ describe("WorkersAiModelClient", () => {
       segments: [{ start: 0, end: 2, text: " It is", words: [{ word: " It", start: 0, end: 1.28 }, { word: " is", start: 1.28, end: 1.42 }] }],
       usage: { neurons: 46.63 },
     }));
-    const r = await client.transcribe({ jobId: "j", audioKey: "audio/h/0", chunk });
+    const r = await client.transcribe({ jobId: "j", audioKey: "audio/h/0", chunk, audioSha256: PIN, measuredSec: 60 });
     expect(r).toEqual({ words: [{ word: "It", start: 0, end: 1.28 }, { word: "is", start: 1.28, end: 1.42 }], neurons: 46.63 });
     expect(ai.calls[0]).toEqual({ model: models.transcribe, input: { audio: "AAEC+vv/" } });
   });
 
-  it("prices the audio when the response carries no usage", async () => {
+  it("prices the measured audio length when the response carries no usage", async () => {
     const { client } = await clientWith(() => ({ segments: [{ words: [{ word: "a", start: 0, end: 1 }] }] }));
-    const r = await client.transcribe({ jobId: "j", audioKey: "audio/h/0", chunk });
-    expect(r.neurons).toBeCloseTo((60 * 46.63) / 60, 6);
+    const r = await client.transcribe({ jobId: "j", audioKey: "audio/h/0", chunk, audioSha256: PIN, measuredSec: 59 });
+    expect(r.neurons).toBeCloseTo((59 * 46.63) / 60, 3); // priced in whole milli-Neurons
+  });
+
+  it("audio that no longer matches the job's pinned checksum is fatal, and Whisper is never called", async () => {
+    const { ai, client } = await clientWith(() => ({ segments: [] }));
+    await expect(client.transcribe({ jobId: "j", audioKey: "audio/h/0", chunk, audioSha256: "f".repeat(64), measuredSec: 60 })).rejects.toBeInstanceOf(FatalError);
+    await expect(client.transcribe({ jobId: "j", audioKey: "audio/h/0", chunk, audioSha256: "", measuredSec: 60 })).rejects.toBeInstanceOf(FatalError);
+    expect(ai.calls).toEqual([]);
+  });
+
+  it("audio stored without a checksum (before M5) is fatal", async () => {
+    const { ai, client } = await clientWith(() => ({ segments: [] }));
+    const r2 = fakeR2();
+    await r2.put("audio/old/0", AUDIO.slice().buffer);
+    const old = new WorkersAiModelClient(ai, r2, models, pricing);
+    await expect(old.transcribe({ jobId: "j", audioKey: "audio/old/0", chunk, audioSha256: PIN, measuredSec: 60 })).rejects.toBeInstanceOf(FatalError);
+    void client;
+    expect(ai.calls).toEqual([]);
   });
 
   it("missing audio is a fatal error, not a model error", async () => {
     const { client } = await clientWith(() => ({}));
-    await expect(client.transcribe({ jobId: "j", audioKey: "audio/none/0", chunk })).rejects.toBeInstanceOf(FatalError);
+    await expect(client.transcribe({ jobId: "j", audioKey: "audio/none/0", chunk, audioSha256: PIN, measuredSec: 60 })).rejects.toBeInstanceOf(FatalError);
   });
 
   it("an unexpected transcription shape is a transient error with billing unknown, never a TypeError", async () => {
     for (const shape of [{}, { segments: "nope" }, { segments: [{ words: [{ word: 3 }] }] }, null, "text"]) {
       const { client } = await clientWith(() => shape);
-      const e = await client.transcribe({ jobId: "j", audioKey: "audio/h/0", chunk }).catch((x: unknown) => x);
+      const e = await client.transcribe({ jobId: "j", audioKey: "audio/h/0", chunk, audioSha256: PIN, measuredSec: 60 }).catch((x: unknown) => x);
       expect(e).toBeInstanceOf(ModelError);
       expect(e).toMatchObject({ kind: "transient", billed: "unknown" });
     }
@@ -143,6 +163,6 @@ describe("WorkersAiModelClient", () => {
 
   it("a thrown provider error reaches the caller as a ModelError", async () => {
     const { client } = await clientWith(() => new Error("AiError: 5006: bad input"));
-    await expect(client.transcribe({ jobId: "j", audioKey: "audio/h/0", chunk })).rejects.toMatchObject({ kind: "invalid_input" });
+    await expect(client.transcribe({ jobId: "j", audioKey: "audio/h/0", chunk, audioSha256: PIN, measuredSec: 60 })).rejects.toMatchObject({ kind: "invalid_input" });
   });
 });

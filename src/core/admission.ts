@@ -14,7 +14,7 @@
  * jobs from the scheduler). If queued jobs were left behind it sends one follow-up message, before
  * writing anything, so the next page gets its own invocation even if this one dies.
  */
-import { validateManifest, type ChunkManifest } from "./chunking";
+import { validateManifest, type ChunkManifest, checkMeasured, type ChunkAudio } from "./chunking";
 import { nextUtcResetMs, type Clock } from "./clock";
 import { KEY_NAME, jobIdFor } from "./ids";
 import { reservationIdFor, type IngestConfig } from "./ingest";
@@ -61,12 +61,14 @@ export function instanceIdFor(job: Pick<Job, "id" | "runNo">): string {
 const startOf = (job: Pick<Job, "id" | "runNo">): WorkflowStart => ({ instanceId: instanceIdFor(job), jobId: job.id, runNo: job.runNo });
 
 export async function onIngestRequest(
-  req: { apiKey: string; manifest: ChunkManifest },
+  req: { apiKey: string; manifest: ChunkManifest; chunkAudio: ChunkAudio[] },
   deps: AdmissionDeps & { pricing: PricingTable; models: IngestConfig["models"] },
 ): Promise<{ ok: true; jobId: string; existing: boolean } | { ok: false; error: string }> {
   const v = validateManifest(req.manifest);
   if (!v.ok) return v;
   if (!KEY_NAME.test(req.apiKey)) return { ok: false, error: "invalid key name" };
+  const measured = checkMeasured(req.manifest, req.chunkAudio);
+  if (!measured.ok) return { ok: false, error: measured.error };
   const existing = await deps.jobs.byContentHash(req.apiKey, req.manifest.contentHash);
   if (existing) return { ok: true, jobId: existing.id, existing: true };
   const nowMs = deps.clock.nowMs();
@@ -75,10 +77,11 @@ export async function onIngestRequest(
     contentHash: req.manifest.contentHash,
     apiKey: req.apiKey,
     manifest: req.manifest,
+    chunkAudio: req.chunkAudio.map((a) => ({ sha256: a.sha256, measuredSec: a.measuredSec })),
     state: "queued",
     runNo: 1,
     estimateMn: estimateJobMn(deps.pricing, {
-      chunkSeconds: req.manifest.chunks.map((c) => c.durationSec),
+      chunkSeconds: req.chunkAudio.map((a) => a.measuredSec),
       transcribeModel: deps.models.transcribe,
       llmModel: deps.models.llm,
       embedModel: deps.models.embed,

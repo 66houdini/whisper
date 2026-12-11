@@ -1,5 +1,5 @@
 /** An ingestion job's lifecycle, as an explicit state machine with only legal transitions. */
-import type { ChunkManifest } from "./chunking";
+import type { ChunkAudio, ChunkManifest } from "./chunking";
 
 export type JobState = "queued" | "deferred" | "running" | "ready" | "failed" | "rejected";
 
@@ -9,6 +9,8 @@ export interface Job {
   contentHash: string;
   apiKey: string;
   manifest: ChunkManifest;
+  /** Per chunk, index-aligned with manifest.chunks: the audio pinned when the job was created (M5). */
+  chunkAudio: ChunkAudio[];
   state: JobState;
   /** Starts at 1; a manual retry after failure starts run 2, with a new reservation and Workflow instance. */
   runNo: number;

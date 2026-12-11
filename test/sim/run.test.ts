@@ -46,6 +46,7 @@ describe("planted bugs are caught", () => {
     ["ledger-bypassed", ["admitted-before-spend", "no-provider-refusals"]],
     ["verify-lies", ["ready-implies-readable"]],
     ["unbatched-calls", ["calls-per-invocation"]],
+    ["audio-swapped", ["transcribe-within-measured"]],
   ];
   for (const [bug, invariants] of cases) {
     it(`${bug} is found within 50 seeds`, async () => {

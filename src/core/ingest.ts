@@ -243,9 +243,11 @@ export async function runIngest(jobId: string, runNo: number, step: StepRunner, 
         const key = keys.segment(job.id, chunk.index);
         const stored = await readJson(objects, key, isWords);
         if (stored) return { done: true, value: stored.length };
-        const estimate = costMn(pricing, config.models.transcribe, { kind: "audio", seconds: chunk.durationSec });
+        const audio = job.chunkAudio[chunk.index];
+        if (!audio) throw new FatalError(`no pinned audio for chunk ${chunk.index}`);
+        const estimate = costMn(pricing, config.models.transcribe, { kind: "audio", seconds: audio.measuredSec });
         return charged(deps, job, reservationId, name, config.models.transcribe, estimate, async () => {
-          const r = await models.transcribe({ jobId: job.id, audioKey: audioKeyFor(job.apiKey, job.contentHash, chunk.index), chunk });
+          const r = await models.transcribe({ jobId: job.id, audioKey: audioKeyFor(job.apiKey, job.contentHash, chunk.index), audioSha256: audio.sha256, chunk, measuredSec: audio.measuredSec });
           const abs = r.words.map((w) => ({ word: w.word, start: w.start + chunk.startSec, end: w.end + chunk.startSec }));
           await objects.put(key, JSON.stringify(abs));
           return { value: abs.length, actualMn: toMilliNeurons(r.neurons) };

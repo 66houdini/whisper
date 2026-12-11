@@ -13,6 +13,7 @@ export function makeJob(name: string, over: Partial<Job> = {}): Job {
     contentHash,
     apiKey: "k1",
     manifest,
+    chunkAudio: [{ sha256: "a".repeat(64), measuredSec: 59.9 }],
     state: "queued",
     runNo: 1,
     estimateMn: 12_345,

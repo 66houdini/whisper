@@ -1,6 +1,6 @@
 /** A small in-memory world for core admission and ingest tests. */
 import { onIngestRequest, onQueueMessage, type AdmissionDeps } from "../../src/core/admission";
-import type { ChunkManifest } from "../../src/core/chunking";
+import { declaredAudio, type ChunkAudio, type ChunkManifest } from "../../src/core/chunking";
 import { fakeClock } from "../../src/core/clock";
 import { sha256Hex } from "../../src/core/ids";
 import { DEFAULT_INGEST_CONFIG, type IngestDeps } from "../../src/core/ingest";
@@ -43,8 +43,8 @@ export function world(opts: { visibility?: (id: string, writeNo: number) => numb
     },
   };
   const deps: IngestDeps = { models, vectors, objects, jobs, ledger, clock, config: DEFAULT_INGEST_CONFIG };
-  const submit = (manifest: ChunkManifest, apiKey = "k1") =>
-    onIngestRequest({ apiKey, manifest }, { ...admission, pricing: DEFAULT_PRICING, models: DEFAULT_INGEST_CONFIG.models });
+  const submit = (manifest: ChunkManifest, apiKey = "k1", chunkAudio: ChunkAudio[] = declaredAudio(manifest)) =>
+    onIngestRequest({ apiKey, manifest, chunkAudio }, { ...admission, pricing: DEFAULT_PRICING, models: DEFAULT_INGEST_CONFIG.models });
   const admitted = async (manifest = THREE()) => {
     const r = await submit(manifest);
     if (!r.ok) throw new Error(r.error);

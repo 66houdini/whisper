@@ -206,7 +206,7 @@ describe("MockProvider", () => {
 
   it("bills the meter exactly at the published rate and reports it", async () => {
     const { loop, p } = make({});
-    const r = (await call(loop, () => p.transcribe({ jobId: "j", audioKey: "k", chunk }))) as { neurons: number; words: unknown[] };
+    const r = (await call(loop, () => p.transcribe({ jobId: "j", audioKey: "k", audioSha256: "a".repeat(64), chunk, measuredSec: chunk.durationSec }))) as { neurons: number; words: unknown[] };
     expect(r.neurons).toBeCloseTo(93.26, 6);
     expect([...p.meterMn.values()]).toEqual([93_260]);
     expect(r.words.length).toBeGreaterThan(0);
@@ -214,7 +214,7 @@ describe("MockProvider", () => {
 
   it("a lost response is billed and then fails with billing unknown", async () => {
     const { loop, p } = make({ modelLostResponse: [1] });
-    const e = await call(loop, () => p.transcribe({ jobId: "j", audioKey: "k", chunk }));
+    const e = await call(loop, () => p.transcribe({ jobId: "j", audioKey: "k", audioSha256: "a".repeat(64), chunk, measuredSec: chunk.durationSec }));
     expect(e).toBeInstanceOf(ModelError);
     expect(e).toMatchObject({ kind: "transient", billed: "unknown" });
     expect([...p.meterMn.values()]).toEqual([93_260]);
@@ -222,15 +222,15 @@ describe("MockProvider", () => {
 
   it("a transient fault fails before billing", async () => {
     const { loop, p } = make({ modelTransient: [1] });
-    const e = await call(loop, () => p.transcribe({ jobId: "j", audioKey: "k", chunk }));
+    const e = await call(loop, () => p.transcribe({ jobId: "j", audioKey: "k", audioSha256: "a".repeat(64), chunk, measuredSec: chunk.durationSec }));
     expect(e).toMatchObject({ kind: "transient", billed: "no" });
     expect([...p.meterMn.values()].reduce((a, b) => a + b, 0)).toBe(0);
   });
 
   it("refuses a call that would pass the day's allocation, without billing it", async () => {
     const { loop, p } = make({}, 100_000);
-    await call(loop, () => p.transcribe({ jobId: "j", audioKey: "k", chunk }));
-    const e = await call(loop, () => p.transcribe({ jobId: "j", audioKey: "k", chunk }));
+    await call(loop, () => p.transcribe({ jobId: "j", audioKey: "k", audioSha256: "a".repeat(64), chunk, measuredSec: chunk.durationSec }));
+    const e = await call(loop, () => p.transcribe({ jobId: "j", audioKey: "k", audioSha256: "a".repeat(64), chunk, measuredSec: chunk.durationSec }));
     expect(e).toMatchObject({ kind: "budget_exhausted", billed: "no" });
     expect(p.refusals).toBe(1);
     expect([...p.meterMn.values()]).toEqual([93_260]);

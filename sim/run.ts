@@ -3,15 +3,15 @@
  * emulated Cloudflare services, injected faults, and invariants checked against independent truth.
  */
 import { instanceIdFor, onIngestRequest, onQueueMessage, onReset, onRetry, onSweep, type AdmissionDeps } from "../src/core/admission";
-import { assembleWords, chunkTranscript, type ChunkManifest, type RetrievalChunk } from "../src/core/chunking";
+import { assembleWords, chunkTranscript, declaredAudio, type ChunkManifest, type RetrievalChunk } from "../src/core/chunking";
 import { DAY_MS, utcDay } from "../src/core/clock";
 import { CHUNKER_VERSION, vectorIdFor } from "../src/core/ids";
 import { DEFAULT_INGEST_CONFIG, reservationIdFor, runIngest, type IngestConfig, type IngestDeps } from "../src/core/ingest";
 import { transition, type Job } from "../src/core/job-state";
 import { LocalLedger } from "../src/core/ledger";
 import { DEFAULT_LEDGER_CONFIG, emptyLedger, poolBudgetMn, type LedgerState, type Ok } from "../src/core/ledger-math";
-import { estimateJobMn } from "../src/core/pricing";
-import type { JobStore, Ledger, VectorRecord, VectorStore } from "../src/core/ports";
+import { costMn, estimateJobMn } from "../src/core/pricing";
+import type { JobStore, Ledger, VectorRecord, VectorStore, ModelClient } from "../src/core/ports";
 import { mulberry32 } from "../src/core/prng";
 import { DEFAULT_SCHEDULER_CONFIG } from "../src/core/scheduler";
 import { LIMITS } from "../config/limits";
@@ -29,7 +29,7 @@ export type Policy = "sjf-aging" | "fifo" | "naive";
 /** Deliberate bugs, for proving the simulator can catch them. Test-only. */
 // "ledger-bypassed": admission and ingest talk to a ledger that records nothing (a miswired binding).
 // "unbatched-calls": the store and ledger adapters do one call per item instead of batching (and lists ignore page limits).
-export type PlantedBug = "unstable-vector-ids" | "reused-attempt-ids" | "ledger-bypassed" | "verify-lies" | "unbatched-calls";
+export type PlantedBug = "unstable-vector-ids" | "reused-attempt-ids" | "ledger-bypassed" | "verify-lies" | "unbatched-calls" | "audio-swapped";
 
 export interface RunOptions {
   seed: number;
@@ -251,7 +251,21 @@ export async function runSim(o: RunOptions): Promise<{ metrics: Metrics; violati
     },
   };
 
-  const models = metered(provider, meter, (m) => (m === "transcribe" ? 2 : 1)); // a transcription reads R2, then calls AI
+  // Every transcription is billed for the audio it is given. Pinned audio means that is the measured
+  // length the job reserved for; "audio-swapped" plants audio three times longer behind the first chunk
+  // of every job, as if it were replaced after admission and the checksum check were skipped.
+  const pinned: ModelClient = {
+    complete: (req) => provider.complete(req),
+    embed: (req) => provider.embed(req),
+    transcribe: async (req) => {
+      const swapped = o.plantBug === "audio-swapped" && req.chunk.index === 0;
+      const r = await provider.transcribe(swapped ? { ...req, measuredSec: req.measuredSec * 3 } : req);
+      const allowedMn = costMn(DEFAULT_INGEST_CONFIG.pricing, DEFAULT_INGEST_CONFIG.models.transcribe, { kind: "audio", seconds: req.measuredSec }) * 1.05;
+      if (checked && r.neurons * 1000 > allowedMn) violate("transcribe-within-measured", `${req.jobId} chunk ${req.chunk.index} billed ${r.neurons.toFixed(2)} N for ${req.measuredSec} s pinned`);
+      return r;
+    },
+  };
+  const models = metered(pinned, meter, (m) => (m === "transcribe" ? 2 : 1)); // a transcription reads R2, then calls AI
   const vectorsMetered = metered(vectors, meter, (m, a) => {
     const n = (a[0] as unknown[]).length;
     if (m === "upsert") return Math.max(1, Math.ceil(n / UPSERT_BATCH));
@@ -315,7 +329,7 @@ export async function runSim(o: RunOptions): Promise<{ metrics: Metrics; violati
   const submitted = new Set<string>();
   for (const u of uploads) {
     loop.at(u.atMs, `upload ${u.manifest.contentHash.slice(0, 8)}${u.duplicate ? " (dup)" : ""}`, () => meter.run("upload", async () => {
-      const r = await onIngestRequest({ apiKey: u.apiKey, manifest: u.manifest }, { ...admission, pricing: DEFAULT_INGEST_CONFIG.pricing, models: DEFAULT_INGEST_CONFIG.models });
+      const r = await onIngestRequest({ apiKey: u.apiKey, manifest: u.manifest, chunkAudio: declaredAudio(u.manifest) }, { ...admission, pricing: DEFAULT_INGEST_CONFIG.pricing, models: DEFAULT_INGEST_CONFIG.models });
       if (!r.ok) violate("upload-accepted", `valid upload refused: ${r.error}`);
       else submitted.add(r.jobId);
     }));

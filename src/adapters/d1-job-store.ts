@@ -1,8 +1,8 @@
 /**
- * JobStore over D1 (schema in migrations/0001_jobs.sql). Every state change is a compare-and-set
+ * JobStore over D1 (schema in migrations/0001_jobs.sql and 0002_jobs_per_key.sql). Every state change is a compare-and-set
  * UPDATE; batched writes are one D1 batch, which counts as one query toward the per-invocation limit.
  */
-import type { ChunkManifest } from "../core/chunking";
+import type { ChunkAudio, ChunkManifest } from "../core/chunking";
 import type { Job, JobState } from "../core/job-state";
 import type { JobStore } from "../core/ports";
 import type { D1Like, D1StmtLike } from "./bindings";
@@ -19,18 +19,22 @@ interface Row {
   updated_at_ms: number;
   eligible_after_ms: number | null;
   failure: string | null;
+  chunk_audio: string | null;
 }
 
-const COLUMNS = "id, content_hash, api_key, manifest, state, run_no, estimate_mn, enqueued_at_ms, updated_at_ms, eligible_after_ms, failure";
+const COLUMNS = "id, content_hash, api_key, manifest, state, run_no, estimate_mn, enqueued_at_ms, updated_at_ms, eligible_after_ms, failure, chunk_audio";
 /** D1 allows 100 bound parameters per query. */
 const ID_CHUNK = 90;
 
 function toJob(r: Row): Job {
+  const manifest = JSON.parse(r.manifest) as ChunkManifest;
   return {
     id: r.id,
     contentHash: r.content_hash,
     apiKey: r.api_key,
-    manifest: JSON.parse(r.manifest) as ChunkManifest,
+    manifest,
+    // A job from before M5 has no pinned audio: an empty checksum, which transcription refuses.
+    chunkAudio: r.chunk_audio === null ? manifest.chunks.map((c) => ({ sha256: "", measuredSec: c.durationSec })) : (JSON.parse(r.chunk_audio) as ChunkAudio[]),
     state: r.state as JobState,
     runNo: r.run_no,
     estimateMn: r.estimate_mn,
@@ -53,6 +57,7 @@ const values = (j: Job): unknown[] => [
   j.updatedAtMs,
   j.eligibleAfterMs,
   j.failure === null ? null : JSON.stringify(j.failure),
+  JSON.stringify(j.chunkAudio),
 ];
 
 export class D1JobStore implements JobStore {
@@ -76,10 +81,11 @@ export class D1JobStore implements JobStore {
   async put(job: Job): Promise<void> {
     await this.db
       .prepare(
-        `INSERT INTO jobs (${COLUMNS}) VALUES (?,?,?,?,?,?,?,?,?,?,?)
+        `INSERT INTO jobs (${COLUMNS}) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
          ON CONFLICT(id) DO UPDATE SET content_hash = excluded.content_hash, api_key = excluded.api_key, manifest = excluded.manifest,
            state = excluded.state, run_no = excluded.run_no, estimate_mn = excluded.estimate_mn, enqueued_at_ms = excluded.enqueued_at_ms,
-           updated_at_ms = excluded.updated_at_ms, eligible_after_ms = excluded.eligible_after_ms, failure = excluded.failure`,
+           updated_at_ms = excluded.updated_at_ms, eligible_after_ms = excluded.eligible_after_ms, failure = excluded.failure,
+           chunk_audio = excluded.chunk_audio`,
       )
       .bind(...values(job))
       .run();
@@ -90,7 +96,7 @@ export class D1JobStore implements JobStore {
     return this.db
       .prepare(
         `UPDATE jobs SET content_hash = ?, api_key = ?, manifest = ?, state = ?, run_no = ?, estimate_mn = ?, enqueued_at_ms = ?,
-           updated_at_ms = ?, eligible_after_ms = ?, failure = ?
+           updated_at_ms = ?, eligible_after_ms = ?, failure = ?, chunk_audio = ?
          WHERE id = ? AND state = ? AND run_no = ?`,
       )
       .bind(...v.slice(1), job.id, expected.state, expected.runNo);
@@ -107,7 +113,7 @@ export class D1JobStore implements JobStore {
   }
 
   async insert(job: Job): Promise<boolean> {
-    const r = await this.db.prepare(`INSERT INTO jobs (${COLUMNS}) VALUES (?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING`).bind(...values(job)).run();
+    const r = await this.db.prepare(`INSERT INTO jobs (${COLUMNS}) VALUES (?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING`).bind(...values(job)).run();
     return r.meta.changes === 1;
   }
 

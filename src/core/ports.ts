@@ -28,7 +28,12 @@ export class ModelError extends Error {
 
 export interface ModelClient {
   /** Words are relative to the chunk's start; the caller offsets them. */
-  transcribe(req: { jobId: string; audioKey: string; chunk: AudioChunk }): Promise<{ words: Word[]; neurons: number }>;
+  /**
+   * audioSha256 is the checksum pinned to the job: the client must refuse (FatalError) audio whose
+   * stored checksum differs, before any model call. measuredSec prices the call when the provider
+   * reports no usage.
+   */
+  transcribe(req: { jobId: string; audioKey: string; audioSha256: string; chunk: AudioChunk; measuredSec: number }): Promise<{ words: Word[]; neurons: number }>;
   complete(req: { jobId: string; system: string; user: string; maxTokens: number }): Promise<{ text: string; inputTokens: number; outputTokens: number; neurons: number }>;
   embed(req: { jobId: string; texts: string[] }): Promise<{ vectors: number[][]; inputTokens: number }>;
 }

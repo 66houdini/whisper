@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { MODELS } from "../../config/limits";
 import { onIngestRequest, onQueueMessage, onReset, onRetry, instanceIdFor, type AdmissionDeps } from "../../src/core/admission";
-import type { ChunkManifest } from "../../src/core/chunking";
+import { declaredAudio, type ChunkManifest } from "../../src/core/chunking";
 import { fakeClock, nextUtcResetMs } from "../../src/core/clock";
 import { CHUNKER_VERSION, sha256Hex, vectorIdFor } from "../../src/core/ids";
 import { DEFAULT_INGEST_CONFIG, objectKeys, parseCleanOutput, reservationIdFor, runIngest, type IngestDeps } from "../../src/core/ingest";
@@ -48,7 +48,7 @@ function world(opts: { visibility?: (id: string, writeNo: number) => number | nu
   };
   const deps: IngestDeps = { models, vectors, objects, jobs, ledger, clock, config: DEFAULT_INGEST_CONFIG };
   const submit = (manifest: ChunkManifest, apiKey = "k1") =>
-    onIngestRequest({ apiKey, manifest }, { ...admission, pricing: DEFAULT_PRICING, models: DEFAULT_INGEST_CONFIG.models });
+    onIngestRequest({ apiKey, manifest, chunkAudio: declaredAudio(manifest) }, { ...admission, pricing: DEFAULT_PRICING, models: DEFAULT_INGEST_CONFIG.models });
   return { clock, jobs, objects, vectors, ledger, models, started, enqueued, admission, deps, submit };
 }
 
