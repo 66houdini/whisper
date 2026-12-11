@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { CHUNKER_VERSION, attemptIdFor, isContentHash, jobIdFor, sha256Hex, vectorIdFor } from "../../src/core/ids";
+import { CHUNKER_VERSION, KEY_NAME, attemptIdFor, audioKeyFor, isContentHash, jobIdFor, sha256Hex, vectorIdFor } from "../../src/core/ids";
 
 const H = sha256Hex("some audio");
 
@@ -25,21 +25,30 @@ describe("sha256Hex", () => {
 });
 
 describe("ids", () => {
-  it("job id is derived from the content hash", () => {
-    expect(jobIdFor(H)).toBe(`j_${H.slice(0, 32)}`);
-    expect(() => jobIdFor("not-a-hash")).toThrow();
+  it("job id is derived from the key and the content hash", () => {
+    expect(jobIdFor("owner", H)).toBe(`j_${sha256Hex(`owner|${H}`).slice(0, 32)}`);
+    expect(jobIdFor("alice", H)).not.toBe(jobIdFor("bob", H));
+    expect(() => jobIdFor("owner", "not-a-hash")).toThrow();
+    expect(() => jobIdFor("Owner", H)).toThrow();
     expect(isContentHash(H)).toBe(true);
     expect(isContentHash(H.toUpperCase())).toBe(false);
   });
 
-  it("vector id is stable, fits Vectorize's 64-byte limit, and changes with index or chunker version", () => {
-    const id = vectorIdFor(H, CHUNKER_VERSION, 0);
-    expect(id).toBe(vectorIdFor(H, CHUNKER_VERSION, 0));
+  it("vector id is stable, fits Vectorize's 64-byte limit, and changes with job, index or chunker version", () => {
+    const J = jobIdFor("owner", H);
+    const id = vectorIdFor(J, CHUNKER_VERSION, 0);
+    expect(id).toBe(vectorIdFor(J, CHUNKER_VERSION, 0));
     expect(id).toMatch(/^[0-9a-f]{32}$/);
     expect(new TextEncoder().encode(id).length).toBeLessThanOrEqual(64);
-    expect(vectorIdFor(H, CHUNKER_VERSION, 1)).not.toBe(id);
-    expect(vectorIdFor(H, "v2", 0)).not.toBe(id);
-    expect(vectorIdFor(sha256Hex("other"), CHUNKER_VERSION, 0)).not.toBe(id);
+    expect(vectorIdFor(J, CHUNKER_VERSION, 1)).not.toBe(id);
+    expect(vectorIdFor(J, "v2", 0)).not.toBe(id);
+    expect(vectorIdFor(jobIdFor("other", H), CHUNKER_VERSION, 0)).not.toBe(id);
+  });
+
+  it("audio keys and key names are per key", () => {
+    expect(audioKeyFor("owner", H, 3)).toBe(`audio/owner/${H}/3`);
+    for (const ok of ["owner", "a", "team-1_x", "a".repeat(32)]) expect(KEY_NAME.test(ok), ok).toBe(true);
+    for (const bad of ["Owner", "", "a".repeat(33), "a/b", "a b"]) expect(KEY_NAME.test(bad), bad).toBe(false);
   });
 
   it("attempt id names the job, step and attempt number", () => {

@@ -1,5 +1,5 @@
 /** Offline stand-ins for Cloudflare bindings, shaped like the real ones the adapters accept. */
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { createRequire } from "node:module";
 import type { AiLike, D1Like, D1StmtLike, R2Like, VectorizeLike } from "../../src/adapters/bindings";
 
@@ -11,7 +11,7 @@ const { DatabaseSync } = createRequire(import.meta.url)("node:sqlite") as typeof
 /** D1 over Node's built-in SQLite, with the project's migrations applied. Statements run on real SQL. */
 export function fakeD1(): D1Like {
   const db = new DatabaseSync(":memory:");
-  db.exec(readFileSync("migrations/0001_jobs.sql", "utf8"));
+  for (const m of readdirSync("migrations").filter((f) => f.endsWith(".sql")).sort()) db.exec(readFileSync(`migrations/${m}`, "utf8"));
   const stmt = (sql: string, params: Param[] = []): D1StmtLike => ({
     bind: (...v: unknown[]) => stmt(sql, v as Param[]),
     first: async <T>() => (db.prepare(sql).get(...params) as T | undefined) ?? null,

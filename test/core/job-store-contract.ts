@@ -9,7 +9,7 @@ export function makeJob(name: string, over: Partial<Job> = {}): Job {
   const contentHash = sha256Hex(name);
   const manifest: ChunkManifest = { contentHash, totalSec: 60, chunks: [{ index: 0, startSec: 0, durationSec: 60 }] };
   return {
-    id: jobIdFor(contentHash),
+    id: jobIdFor(over.apiKey ?? "k1", contentHash),
     contentHash,
     apiKey: "k1",
     manifest,
@@ -37,9 +37,22 @@ export function jobStoreContract(name: string, make: () => Promise<JobStore>, sa
       expect(await s.insert(j)).toBe(true);
       expect(await s.insert({ ...j, apiKey: "other" })).toBe(false);
       expect(await s.get(j.id)).toEqual(j);
-      expect(await s.byContentHash(j.contentHash)).toEqual(j);
+      expect(await s.byContentHash("k1", j.contentHash)).toEqual(j);
+      expect(await s.byContentHash("k2", j.contentHash)).toBeNull();
       expect(await s.get("j_missing")).toBeNull();
-      expect(await s.byContentHash(sha256Hex("missing"))).toBeNull();
+      expect(await s.byContentHash("k1", sha256Hex("missing"))).toBeNull();
+    });
+
+    it("the same file under two keys is two jobs", async () => {
+      const s = await make();
+      const a = job("same", { apiKey: "k1" });
+      const b = job("same", { apiKey: "k2" });
+      expect(a.contentHash).toBe(b.contentHash);
+      expect(a.id).not.toBe(b.id);
+      expect(await s.insert(a)).toBe(true);
+      expect(await s.insert(b)).toBe(true);
+      expect(await s.byContentHash("k1", a.contentHash)).toEqual(a);
+      expect(await s.byContentHash("k2", a.contentHash)).toEqual(b);
     });
 
     it("put overwrites; putIf writes only when state and run still match", async () => {
@@ -109,16 +122,16 @@ export function jobStoreContract(name: string, make: () => Promise<JobStore>, sa
     it("with perKey, a listing also includes each key's oldest jobs beyond the overall limit", async () => {
       const s = await make();
       const rows: [string, string, number][] = [
-        ["f1", "kA", 1],
-        ["f2", "kA", 2],
-        ["f3", "kA", 3],
-        ["f4", "kB", 4],
-        ["f5", "kB", 5],
+        ["f1", "ka", 1],
+        ["f2", "ka", 2],
+        ["f3", "ka", 3],
+        ["f4", "kb", 4],
+        ["f5", "kb", 5],
       ];
-      const mine = new Set(rows.map(([n]) => job(n).id));
+      const mine = new Set(rows.map(([n, apiKey]) => job(n, { apiKey: salt + apiKey }).id));
       for (const [n, apiKey, t] of rows) await s.insert(job(n, { apiKey: salt + apiKey, state: "deferred", enqueuedAtMs: t }));
       const got = (await s.listByState(["deferred"], 2, 1)).filter((j) => mine.has(j.id)).map((j) => j.enqueuedAtMs);
-      // overall oldest two (1, 2), plus kB's oldest (4)
+      // overall oldest two (1, 2), plus kb's oldest (4)
       expect(got).toEqual([1, 2, 4]);
     });
 

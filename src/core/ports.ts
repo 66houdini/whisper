@@ -36,7 +36,7 @@ export interface ModelClient {
 export interface VectorRecord {
   id: string;
   values: number[];
-  metadata: { jobId: string; chunkIndex: number; startSec: number; endSec: number; text: string };
+  metadata: { jobId: string; apiKey: string; chunkIndex: number; startSec: number; endSec: number; text: string };
 }
 
 /** Writes may become visible to reads only after a delay, as in Vectorize. */
@@ -64,7 +64,8 @@ export interface JobStore {
   getMany(ids: string[]): Promise<Job[]>;
   /** Writes the job only if no job with its id exists. Returns whether it was written. */
   insert(job: Job): Promise<boolean>;
-  byContentHash(hash: string): Promise<Job | null>;
+  /** The key's job for this audio, if any: deduplication is per key. */
+  byContentHash(apiKey: string, hash: string): Promise<Job | null>;
   /**
    * Ordered by enqueuedAtMs, then id; at most `limit` jobs when given. With `perKey`, also includes each
    * API key's oldest `perKey` jobs, so one tenant's backlog cannot hide another tenant's jobs.

@@ -104,16 +104,16 @@ describe("windows never hide work (M3 review)", () => {
   it("a fitting job on one key is considered even when another key has 25 older deferred jobs stuck on its quota", async () => {
     const w = world();
     // Key A has used its whole quota today, so its 25 old, big jobs are deferred on key quota.
-    await w.ledger.reserve({ id: "a-hold", pool: "ingest", apiKey: "A", amountMn: 3_850_000 });
+    await w.ledger.reserve({ id: "a-hold", pool: "ingest", apiKey: "ka", amountMn: 3_850_000 });
     for (let i = 0; i < 25; i++) {
       w.clock.advance(1_000);
-      const r = await w.submit(minutes(`a-${i}`, 50), "A");
+      const r = await w.submit(minutes(`a-${i}`, 50), "ka");
       if (!r.ok) throw new Error(r.error);
       const j = (await w.jobs.get(r.jobId))!;
       await w.jobs.put({ ...j, state: "deferred" });
     }
     w.clock.advance(1_000);
-    const b = await w.submit(minutes("b", 10), "B");
+    const b = await w.submit(minutes("b", 10), "kb");
     if (!b.ok) throw new Error(b.error);
     await w.jobs.put({ ...(await w.jobs.get(b.jobId))!, state: "deferred" });
     const out = await onReset(w.admission);

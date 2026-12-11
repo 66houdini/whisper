@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { handleApi, type ApiDeps } from "../../src/adapters/http-api";
+import { handleApi, parseApiKeys, type ApiDeps } from "../../src/adapters/http-api";
 import { planChunks } from "../../src/core/chunking";
 import { sha256Hex } from "../../src/core/ids";
 import { reservationIdFor } from "../../src/core/ingest";
@@ -43,8 +43,8 @@ describe("HTTP API", () => {
     const { bucket, call } = api();
     const res = await call("PUT", `/v1/audio/${H}/0`, new Uint8Array([1, 2, 3]), { "x-chunk-sha256": "a".repeat(64), "content-length": "3" });
     expect(res.status).toBe(201);
-    expect(bucket.data.get(`audio/${H}/0`)).toEqual(new Uint8Array([1, 2, 3]));
-    expect(bucket.puts.at(-1)).toEqual({ key: `audio/${H}/0`, sha256: "a".repeat(64) });
+    expect(bucket.data.get(`audio/alice/${H}/0`)).toEqual(new Uint8Array([1, 2, 3]));
+    expect(bucket.puts.at(-1)).toEqual({ key: `audio/alice/${H}/0`, sha256: "a".repeat(64) });
   });
 
   it("refuses a chunk with a bad hash, index or missing checksum", async () => {
@@ -130,10 +130,29 @@ describe("HTTP API: review fixes", () => {
   });
 
   it("refuses to overwrite the audio of a job that exists and has not failed", async () => {
-    const { alice, mallory } = twoTenants();
+    const { alice } = twoTenants();
     await alice("PUT", `/v1/audio/${H}/0`, new Uint8Array([0]), up);
     await alice("POST", "/v1/ingest", { manifest: { contentHash: H, totalSec: 60, chunks: planChunks(60) } });
-    expect((await mallory("PUT", `/v1/audio/${H}/0`, new Uint8Array([9]), up)).status).toBe(409);
+    expect((await alice("PUT", `/v1/audio/${H}/0`, new Uint8Array([9]), up)).status).toBe(409);
+  });
+
+  it("another key's upload of the same hash lands in its own namespace, never in the owner's", async () => {
+    const { alice, mallory, bucket } = twoTenants();
+    await alice("PUT", `/v1/audio/${H}/0`, new Uint8Array([0]), up);
+    const r = await alice("POST", "/v1/ingest", { manifest: { contentHash: H, totalSec: 60, chunks: planChunks(60) } });
+    const { jobId } = (await r.json()) as { jobId: string };
+    expect((await mallory("PUT", `/v1/audio/${H}/0`, new Uint8Array([9]), up)).status).toBe(201);
+    expect(bucket.data.get(`audio/alice/${H}/0`)).toEqual(new Uint8Array([0]));
+    expect(bucket.data.get(`audio/mallory/${H}/0`)).toEqual(new Uint8Array([9]));
+    const m = (await (await mallory("POST", "/v1/ingest", { manifest: { contentHash: H, totalSec: 60, chunks: planChunks(60) } })).json()) as { jobId: string; existing: boolean };
+    expect(m.existing).toBe(false);
+    expect(m.jobId).not.toBe(jobId);
+  });
+
+  it("parses API keys and rejects names outside the allowed pattern", () => {
+    expect(parseApiKeys('{"owner":"t","Bad":"u","ok-2":"v","n":5}')).toEqual({ keys: { owner: "t", "ok-2": "v" }, rejected: ["Bad", "n"] });
+    expect(parseApiKeys("not json")).toEqual({ keys: {}, rejected: [] });
+    expect(parseApiKeys("null")).toEqual({ keys: {}, rejected: [] });
   });
 
   it("rejects chunks larger than the transcriber accepts", async () => {

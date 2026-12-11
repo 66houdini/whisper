@@ -7,7 +7,7 @@ import { DurableObject, WorkflowEntrypoint, type WorkflowEvent, type WorkflowSte
 import { NonRetryableError } from "cloudflare:workflows";
 import type { AiLike, D1Like, R2Like, VectorizeLike } from "./adapters/bindings";
 import { D1JobStore } from "./adapters/d1-job-store";
-import { handleApi, sameSecret } from "./adapters/http-api";
+import { handleApi, parseApiKeys, sameSecret } from "./adapters/http-api";
 import { LedgerStore, type LedgerSummary } from "./adapters/ledger-store";
 import { R2ObjectStore } from "./adapters/r2-object-store";
 import { VectorizeStore } from "./adapters/vectorize-store";
@@ -235,12 +235,9 @@ export default {
     const url = new URL(req.url);
     if (url.pathname === "/health") return Response.json({ ok: true });
     const { admission, ledger } = wire(env);
-    let apiKeys: Record<string, string>;
-    try {
-      apiKeys = JSON.parse(env.API_KEYS) as Record<string, string>;
-    } catch {
-      return Response.json({ error: "service unavailable" }, { status: 503 });
-    }
+    const { keys: apiKeys, rejected } = parseApiKeys(env.API_KEYS ?? "");
+    if (rejected.length) console.warn(JSON.stringify({ event: "api_keys_rejected", names: rejected }));
+    if (Object.keys(apiKeys).length === 0) return Response.json({ error: "service unavailable" }, { status: 503 });
     // Measurement probe, behind the same API keys.
     if (url.pathname.startsWith("/v1/debug/probe") && env.PROBES === "1") {
       const given = /^Bearer (.+)$/.exec(req.headers.get("authorization") ?? "")?.[1] ?? "";

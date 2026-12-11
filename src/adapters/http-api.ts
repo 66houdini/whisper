@@ -1,7 +1,7 @@
 /**
  * The public HTTP API (M4). Translates requests into core calls; all policy lives in core.
  *
- *   PUT  /v1/audio/:contentHash/:index   one pre-split chunk; R2 checks it against x-chunk-sha256
+ *   PUT  /v1/audio/:contentHash/:index   one pre-split chunk, stored under the caller's key; R2 checks it against x-chunk-sha256
  *   POST /v1/ingest                      { manifest } once every chunk is uploaded
  *   GET  /v1/jobs/:id                    job state
  *   POST /v1/jobs/:id/retry              start a new run of a failed job
@@ -11,7 +11,7 @@
  */
 import { onIngestRequest, onRetry, type AdmissionDeps } from "../core/admission";
 import { MAX_CHUNKS, validateManifest, type ChunkManifest } from "../core/chunking";
-import { isContentHash, jobIdFor } from "../core/ids";
+import { KEY_NAME, audioKeyFor, isContentHash, jobIdFor } from "../core/ids";
 import { DEFAULT_INGEST_CONFIG } from "../core/ingest";
 import type { R2Like } from "./bindings";
 import type { LedgerSummary } from "./ledger-store";
@@ -65,8 +65,29 @@ function isManifestShaped(x: unknown): x is ChunkManifest {
   );
 }
 
-async function listChunkIndices(bucket: R2Like, contentHash: string): Promise<Set<number>> {
-  const prefix = `audio/${contentHash}/`;
+/**
+ * Parses the API_KEYS secret: JSON { "<key name>": "<token>" }. Names outside KEY_NAME, or tokens
+ * that are not strings, are left out and reported, so one bad entry disables only itself.
+ */
+export function parseApiKeys(raw: string): { keys: Record<string, string>; rejected: string[] } {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return { keys: {}, rejected: [] };
+  }
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return { keys: {}, rejected: [] };
+  const keys: Record<string, string> = {};
+  const rejected: string[] = [];
+  for (const [name, token] of Object.entries(parsed)) {
+    if (KEY_NAME.test(name) && typeof token === "string" && token.length > 0) keys[name] = token;
+    else rejected.push(name);
+  }
+  return { keys, rejected };
+}
+
+async function listChunkIndices(bucket: R2Like, apiKey: string, contentHash: string): Promise<Set<number>> {
+  const prefix = audioKeyFor(apiKey, contentHash, 0).slice(0, -1);
   const out = new Set<number>();
   let cursor: string | undefined;
   do {
@@ -95,14 +116,14 @@ export async function handleApi(req: Request, deps: ApiDeps): Promise<Response> 
     if (!(length > 0) || length > MAX_CHUNK_BYTES) return error(400, `content-length must be 1..${MAX_CHUNK_BYTES} bytes`);
     if (!req.body) return error(400, "empty body");
     // The audio of a job that exists is fixed unless that job failed (a retry may follow a re-upload).
-    const existing = await jobs.get(jobIdFor(hash));
+    const existing = await jobs.get(jobIdFor(tenant, hash));
     if (existing && existing.state !== "failed") return error(409, "this audio belongs to a job that has not failed; it cannot be replaced");
     try {
-      await deps.bucket.put(`audio/${hash}/${index}`, req.body, { sha256 });
+      await deps.bucket.put(audioKeyFor(tenant, hash, index), req.body, { sha256 });
     } catch {
       return error(400, "chunk rejected by storage (most often: it does not match x-chunk-sha256)");
     }
-    return json({ stored: `audio/${hash}/${index}` }, 201);
+    return json({ stored: audioKeyFor(tenant, hash, index) }, 201);
   }
 
   if (pathname === "/v1/ingest" && req.method === "POST") {
@@ -115,7 +136,7 @@ export async function handleApi(req: Request, deps: ApiDeps): Promise<Response> 
     if (!isManifestShaped(manifest)) return error(400, "manifest must be { contentHash, totalSec, chunks: [{ index, startSec, durationSec }] }");
     const v = validateManifest(manifest);
     if (!v.ok) return error(400, v.error);
-    const present = await listChunkIndices(deps.bucket, manifest.contentHash);
+    const present = await listChunkIndices(deps.bucket, tenant, manifest.contentHash);
     const missing = manifest.chunks.map((c) => c.index).filter((i) => !present.has(i));
     if (missing.length) return error(409, "upload every chunk before starting ingestion", { missing });
     const r = await onIngestRequest({ apiKey: tenant, manifest }, { ...deps.admission, pricing: DEFAULT_INGEST_CONFIG.pricing, models: DEFAULT_INGEST_CONFIG.models });

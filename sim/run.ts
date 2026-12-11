@@ -186,9 +186,9 @@ export async function runSim(o: RunOptions): Promise<{ metrics: Metrics; violati
     return e;
   };
   const idCache = new Map<string, string[]>();
-  const expectedIds = (job: Pick<Job, "contentHash" | "manifest">) => {
-    let ids = idCache.get(job.contentHash);
-    if (!ids) idCache.set(job.contentHash, (ids = expectedFor(job).map((_, i) => vectorIdFor(job.contentHash, CHUNKER_VERSION, i))));
+  const expectedIds = (job: Pick<Job, "id" | "contentHash" | "manifest">) => {
+    let ids = idCache.get(job.id);
+    if (!ids) idCache.set(job.id, (ids = expectedFor(job).map((_, i) => vectorIdFor(job.id, CHUNKER_VERSION, i))));
     return ids;
   };
 
@@ -206,7 +206,7 @@ export async function runSim(o: RunOptions): Promise<{ metrics: Metrics; violati
       return vectorsInner.upsert(vs);
     },
     getByIds: async (ids: string[]) => {
-      if (o.plantBug === "verify-lies") return ids.map((id) => ({ id, values: [], metadata: { jobId: "", chunkIndex: 0, startSec: 0, endSec: 0, text: "" } }));
+      if (o.plantBug === "verify-lies") return ids.map((id) => ({ id, values: [], metadata: { jobId: "", apiKey: "", chunkIndex: 0, startSec: 0, endSec: 0, text: "" } }));
       return vectorsInner.getByIds(ids);
     },
   };
@@ -222,7 +222,7 @@ export async function runSim(o: RunOptions): Promise<{ metrics: Metrics; violati
   const jobs: JobStore = {
     get: async (id) => (await storeDelay(), jobsInner.get(id)),
     insert: async (j) => (await storeDelay(), jobsInner.insert(j)),
-    byContentHash: async (h) => (await storeDelay(), jobsInner.byContentHash(h)),
+    byContentHash: async (k, h) => (await storeDelay(), jobsInner.byContentHash(k, h)),
     listByState: async (st, limit, perKey) => (await storeDelay(), unbatched ? jobsInner.listByState(st) : jobsInner.listByState(st, limit, perKey)),
     getMany: async (ids) => (await storeDelay(), jobsInner.getMany(ids)),
     putIfMany: async (items) => {

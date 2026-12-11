@@ -24,7 +24,7 @@ describe("R2ObjectStore", () => {
 const rec = (i: number, text = `chunk ${i}`): VectorRecord => ({
   id: `v${i}`,
   values: [i, 0.5, -1],
-  metadata: { jobId: "j_1", chunkIndex: i, startSec: i, endSec: i + 1, text },
+  metadata: { apiKey: "k", jobId: "j_1", chunkIndex: i, startSec: i, endSec: i + 1, text },
 });
 
 describe("VectorizeStore", () => {

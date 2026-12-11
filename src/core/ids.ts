@@ -75,14 +75,24 @@ export function isContentHash(s: string): boolean {
   return /^[0-9a-f]{64}$/.test(s);
 }
 
-export function jobIdFor(contentHash: string): string {
+/** API key names: they appear in storage keys, so they are restricted (M5). */
+export const KEY_NAME = /^[a-z0-9_-]{1,32}$/;
+
+/** One job per key and audio file: the same file under two keys is two jobs (M5). */
+export function jobIdFor(apiKey: string, contentHash: string): string {
+  if (!KEY_NAME.test(apiKey)) throw new RangeError(`not a valid key name: ${apiKey}`);
   if (!isContentHash(contentHash)) throw new RangeError(`not a SHA-256 hex content hash: ${contentHash}`);
-  return `j_${contentHash.slice(0, 32)}`;
+  return `j_${sha256Hex(`${apiKey}|${contentHash}`).slice(0, 32)}`;
 }
 
-/** 32 hex characters: well inside Vectorize's 64-byte id limit. */
-export function vectorIdFor(contentHash: string, chunkerVersion: string, chunkIndex: number): string {
-  return sha256Hex(`${contentHash}|${chunkerVersion}|${chunkIndex}`).slice(0, 32);
+/** Where a key's uploaded chunk lives in R2. */
+export function audioKeyFor(apiKey: string, contentHash: string, index: number): string {
+  return `audio/${apiKey}/${contentHash}/${index}`;
+}
+
+/** 32 hex characters: well inside Vectorize's 64-byte id limit. Derived from the job, so keys never share vectors. */
+export function vectorIdFor(jobId: string, chunkerVersion: string, chunkIndex: number): string {
+  return sha256Hex(`${jobId}|${chunkerVersion}|${chunkIndex}`).slice(0, 32);
 }
 
 export function attemptIdFor(jobId: string, step: string, attemptNo: number): string {

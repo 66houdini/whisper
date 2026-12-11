@@ -60,6 +60,7 @@ export class VectorizeStore implements VectorStore {
           values: Array.from(v.values),
           metadata: {
             jobId: String(m["jobId"] ?? ""),
+            apiKey: String(m["apiKey"] ?? ""),
             chunkIndex: Number(m["chunkIndex"] ?? -1),
             startSec: Number(m["startSec"] ?? 0),
             endSec: Number(m["endSec"] ?? 0),

@@ -4,7 +4,7 @@ import type { ChunkManifest } from "./chunking";
 export type JobState = "queued" | "deferred" | "running" | "ready" | "failed" | "rejected";
 
 export interface Job {
-  /** jobIdFor(contentHash): one job per distinct audio file. */
+  /** jobIdFor(apiKey, contentHash): one job per key and distinct audio file. */
   id: string;
   contentHash: string;
   apiKey: string;

@@ -253,7 +253,7 @@ async function handle(req: Request, env: Env): Promise<Response> {
         scheduler: DEFAULT_SCHEDULER_CONFIG,
         // The pass may start other waiting jobs too (as it should); only this clip's job is driven here.
         startWorkflows: async (items) => {
-          const it = items.find((x) => x.jobId === jobIdFor(manifest.contentHash));
+          const it = items.find((x) => x.jobId === jobIdFor("it", manifest.contentHash));
           if (it) run.e2e = { jobId: it.jobId, runNo: it.runNo, contentHash: manifest.contentHash, stepCalls: {} };
         },
         enqueue: async () => {},
@@ -287,7 +287,7 @@ async function handle(req: Request, env: Env): Promise<Response> {
       if (!e2e) return json({ error: "no e2e run" }, 400);
       const job = await s.jobs.get(e2e.jobId);
       const count = e2e.outcome?.kind === "ready" ? e2e.outcome.vectorCount : 0;
-      const ids = Array.from({ length: count }, (_, i) => vectorIdFor(e2e.contentHash, CHUNKER_VERSION, i));
+      const ids = Array.from({ length: count }, (_, i) => vectorIdFor(e2e.jobId, CHUNKER_VERSION, i));
       const readable = await s.vectors.getByIds(ids);
       const snap = await run.ledger.snapshot();
       const ledgerSpentN = (snap.committedMn.ingest + snap.committedMn.query) / 1000;
@@ -298,7 +298,7 @@ async function handle(req: Request, env: Env): Promise<Response> {
       const e2e = run.e2e;
       if (e2e) {
         const count = e2e.outcome?.kind === "ready" ? e2e.outcome.vectorCount : 200;
-        const ids = Array.from({ length: count }, (_, i) => vectorIdFor(e2e.contentHash, CHUNKER_VERSION, i));
+        const ids = Array.from({ length: count }, (_, i) => vectorIdFor(e2e.jobId, CHUNKER_VERSION, i));
         for (let i = 0; i < ids.length; i += 100) await env.VECTORS.deleteByIds(ids.slice(i, i + 100));
         await env.JOBS.prepare("DELETE FROM jobs WHERE id = ?").bind(e2e.jobId).run();
         await env.JOBS.prepare("DELETE FROM attempt_counters WHERE job_id = ?").bind(e2e.jobId).run();

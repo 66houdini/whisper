@@ -16,7 +16,7 @@
  */
 import { validateManifest, type ChunkManifest } from "./chunking";
 import { nextUtcResetMs, type Clock } from "./clock";
-import { jobIdFor } from "./ids";
+import { KEY_NAME, jobIdFor } from "./ids";
 import { reservationIdFor, type IngestConfig } from "./ingest";
 import { transition, type Job, type JobState } from "./job-state";
 import { estimateJobMn, type PricingTable } from "./pricing";
@@ -66,11 +66,12 @@ export async function onIngestRequest(
 ): Promise<{ ok: true; jobId: string; existing: boolean } | { ok: false; error: string }> {
   const v = validateManifest(req.manifest);
   if (!v.ok) return v;
-  const existing = await deps.jobs.byContentHash(req.manifest.contentHash);
+  if (!KEY_NAME.test(req.apiKey)) return { ok: false, error: "invalid key name" };
+  const existing = await deps.jobs.byContentHash(req.apiKey, req.manifest.contentHash);
   if (existing) return { ok: true, jobId: existing.id, existing: true };
   const nowMs = deps.clock.nowMs();
   const job: Job = {
-    id: jobIdFor(req.manifest.contentHash),
+    id: jobIdFor(req.apiKey, req.manifest.contentHash),
     contentHash: req.manifest.contentHash,
     apiKey: req.apiKey,
     manifest: req.manifest,

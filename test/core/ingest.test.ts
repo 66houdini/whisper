@@ -70,7 +70,8 @@ describe("runIngest", () => {
     const stored = w.vectors.all();
     expect(out).toEqual({ kind: "ready", vectorCount: stored.length });
     expect(stored.length).toBeGreaterThan(0);
-    expect(stored.map((v) => v.id).sort()).toEqual(stored.map((v) => vectorIdFor(job.contentHash, CHUNKER_VERSION, v.metadata.chunkIndex)).sort());
+    expect(stored.map((v) => v.id).sort()).toEqual(stored.map((v) => vectorIdFor(job.id, CHUNKER_VERSION, v.metadata.chunkIndex)).sort());
+    expect(stored.every((v) => v.metadata.apiKey === job.apiKey)).toBe(true);
     expect(new Set(stored.map((v) => v.metadata.chunkIndex)).size).toBe(stored.length);
     expect(stored.every((v) => v.metadata.jobId === jobId)).toBe(true);
     // one committed attempt per model call, and the reservation released
@@ -189,15 +190,20 @@ describe("admission", () => {
     expect(w.jobs.all()).toEqual([]);
   });
 
-  it("dedups the same content, even from another API key, and enqueues once", async () => {
+  it("dedups the same content from the same key and enqueues once; another key gets its own job (M5)", async () => {
     const w = world();
     const a = await w.submit(THREE(), "k1");
+    const again = await w.submit(THREE(), "k1");
     const b = await w.submit(THREE(), "k2");
     expect(a).toMatchObject({ ok: true, existing: false });
-    expect(b).toMatchObject({ ok: true, existing: true });
-    if (a.ok && b.ok) expect(b.jobId).toBe(a.jobId);
-    expect(w.enqueued.length).toBe(1);
-    expect(w.jobs.all().length).toBe(1);
+    expect(again).toMatchObject({ ok: true, existing: true });
+    expect(b).toMatchObject({ ok: true, existing: false });
+    if (a.ok && again.ok && b.ok) {
+      expect(again.jobId).toBe(a.jobId);
+      expect(b.jobId).not.toBe(a.jobId);
+    }
+    expect(w.enqueued.length).toBe(2);
+    expect(w.jobs.all().length).toBe(2);
   });
 
   it("a duplicate queue message re-issues the same idempotent start and admits nothing new", async () => {

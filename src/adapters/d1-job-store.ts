@@ -111,8 +111,8 @@ export class D1JobStore implements JobStore {
     return r.meta.changes === 1;
   }
 
-  async byContentHash(hash: string): Promise<Job | null> {
-    const r = await this.db.prepare(`SELECT ${COLUMNS} FROM jobs WHERE content_hash = ?`).bind(hash).first<Row>();
+  async byContentHash(apiKey: string, hash: string): Promise<Job | null> {
+    const r = await this.db.prepare(`SELECT ${COLUMNS} FROM jobs WHERE api_key = ? AND content_hash = ?`).bind(apiKey, hash).first<Row>();
     return r ? toJob(r) : null;
   }
 

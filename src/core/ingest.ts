@@ -12,7 +12,7 @@
  */
 import { assembleWords, chunkTranscript, type RetrievalChunk, type Word } from "./chunking";
 import { nextUtcResetMs, type Clock } from "./clock";
-import { CHUNKER_VERSION, attemptIdFor, vectorIdFor } from "./ids";
+import { CHUNKER_VERSION, attemptIdFor, audioKeyFor, vectorIdFor } from "./ids";
 import { transition, type Job } from "./job-state";
 import { DEFAULT_PRICING, costMn, toMilliNeurons, type PricingTable } from "./pricing";
 import {
@@ -245,7 +245,7 @@ export async function runIngest(jobId: string, runNo: number, step: StepRunner, 
         if (stored) return { done: true, value: stored.length };
         const estimate = costMn(pricing, config.models.transcribe, { kind: "audio", seconds: chunk.durationSec });
         return charged(deps, job, reservationId, name, config.models.transcribe, estimate, async () => {
-          const r = await models.transcribe({ jobId: job.id, audioKey: `audio/${job.contentHash}/${chunk.index}`, chunk });
+          const r = await models.transcribe({ jobId: job.id, audioKey: audioKeyFor(job.apiKey, job.contentHash, chunk.index), chunk });
           const abs = r.words.map((w) => ({ word: w.word, start: w.start + chunk.startSec, end: w.end + chunk.startSec }));
           await objects.put(key, JSON.stringify(abs));
           return { value: abs.length, actualMn: toMilliNeurons(r.neurons) };
@@ -317,9 +317,9 @@ export async function runIngest(jobId: string, runNo: number, step: StepRunner, 
         if (!values) throw new FatalError(`no embedding stored for chunk ${i}`);
         const c = chunks[i]!;
         out.push({
-          id: vectorIdFor(job.contentHash, CHUNKER_VERSION, i),
+          id: vectorIdFor(job.id, CHUNKER_VERSION, i),
           values,
-          metadata: { jobId: job.id, chunkIndex: i, startSec: c.startSec, endSec: c.endSec, text: c.text },
+          metadata: { jobId: job.id, apiKey: job.apiKey, chunkIndex: i, startSec: c.startSec, endSec: c.endSec, text: c.text },
         });
       }
       return out;
@@ -335,7 +335,7 @@ export async function runIngest(jobId: string, runNo: number, step: StepRunner, 
       // Vectorize writes become visible asynchronously: wait for them rather than assume read-your-writes.
       await step.do(`verify:${b}`, async () => {
         const ids = Array.from({ length: Math.min(config.upsertBatch, chunkCount - b * config.upsertBatch) }, (_, k) =>
-          vectorIdFor(job.contentHash, CHUNKER_VERSION, b * config.upsertBatch + k),
+          vectorIdFor(job.id, CHUNKER_VERSION, b * config.upsertBatch + k),
         );
         const got = await vectors.getByIds(ids);
         if (got.length < ids.length) throw new RetryableError(`${ids.length - got.length} of ${ids.length} vectors not visible yet`);

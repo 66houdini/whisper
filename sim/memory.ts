@@ -36,8 +36,8 @@ export class MemoryJobStore implements JobStore {
     this.jobs.set(job.id, structuredClone(job));
     return true;
   }
-  async byContentHash(hash: string): Promise<Job | null> {
-    for (const j of this.jobs.values()) if (j.contentHash === hash) return structuredClone(j);
+  async byContentHash(apiKey: string, hash: string): Promise<Job | null> {
+    for (const j of this.jobs.values()) if (j.apiKey === apiKey && j.contentHash === hash) return structuredClone(j);
     return null;
   }
   async listByState(states: readonly JobState[], limit?: number, perKey?: number): Promise<Job[]> {
