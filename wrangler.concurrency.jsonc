@@ -1,0 +1,9 @@
+{
+  // M5 concurrency test: a local Durable Object only. Run by `pnpm test:concurrency`; no remote bindings.
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "whisper-rag-concurrency",
+  "main": "test/concurrency/worker.ts",
+  "compatibility_date": "2026-11-01",
+  "durable_objects": { "bindings": [{ "name": "LEDGER", "class_name": "TestLedgerDO" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["TestLedgerDO"] }]
+}

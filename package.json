@@ -11,7 +11,9 @@
     "sim:fuzz": "tsx sim/cli.ts fuzz",
     "sim:compare": "tsx sim/cli.ts compare",
     "test:integration": "vitest run -c vitest.integration.config.ts",
-    "cli": "tsx cli/whisper.ts"
+    "cli": "tsx cli/whisper.ts",
+    "test:concurrency": "vitest run -c vitest.concurrency.config.ts",
+    "bench:ledger": "tsx scripts/ledger-bench.ts"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261113.1",
