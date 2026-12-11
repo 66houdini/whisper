@@ -189,6 +189,12 @@ export const LIMITS: Readonly<Record<string, Fact<number | string | boolean>>> =
   "whisperTurbo.reportedNeuronsPer62s": okOn(M3, 48.18, "neurons reported for a 62 s chunk", SRC.aiPricing, "Measured by M3 integration runs; matches 62 x 46.63 / 60 = 48.19."),
   "embed.reportsUsage": okOn(M3, true, "boolean", SRC.bgeBase, "Measured by M3 integration run: bge-base returned usage.prompt_tokens (30 for five short texts)."),
 
+  // Measured on the deployed M4 build (docs/m4-measurements.md)
+  "workflows.d1QueryLimitScope": okOn("2026-12-11", "per step", "scope of D1's 50 queries per invocation", SRC.workflows, "Measured by the M4 probe: three steps of 45 D1 queries each completed in one instance."),
+  "workflows.r2CountsTowardQueryLimit": okOn("2026-12-11", false, "boolean", SRC.workers, "Measured by the M4 probe: 120 R2 reads in one step completed (Cloudflare services allow 1,000 per invocation)."),
+  "r2.sha256MismatchRejected": okOn("2026-12-11", true, "boolean", SRC.r2Start, "Measured on M4 deploy: put with a wrong sha256 fails with error 10037; the API returns 400."),
+  "workflows.ingestRunCpuMsObserved": okOn("2026-12-11", 97, "ms CPU for one whole ingest run (about 14 steps)", SRC.workflows, "Measured on M4 deploy via wrangler tail; per-step CPU is not reported, so the 10 ms per-step limit is not shown to hold for every step."),
+
   // Queues (Free)
   "queues.opsPerDay": ok(10_000, "operations/day", SRC.queuesPricing),
   "queues.opChunkKb": ok(64, "KB per operation", SRC.queuesPricing, "One op per 64 KB written, read or deleted; each retry is another read."),
