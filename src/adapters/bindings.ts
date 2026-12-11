@@ -14,7 +14,7 @@ export interface R2ObjectLike {
 
 export interface R2Like {
   get(key: string): Promise<R2ObjectLike | null>;
-  put(key: string, value: string | ArrayBuffer): Promise<unknown>;
+  put(key: string, value: string | ArrayBuffer | ReadableStream, options?: { sha256?: string }): Promise<unknown>;
   delete(keys: string | string[]): Promise<void>;
   list(options: { prefix: string; cursor?: string }): Promise<{ objects: { key: string }[]; truncated: boolean; cursor?: string }>;
 }

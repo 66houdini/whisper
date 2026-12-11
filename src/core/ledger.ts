@@ -24,11 +24,18 @@ import type { Ledger } from "./ports";
 export class LocalLedger implements Ledger {
   private state: LedgerState;
 
+  /** `initial` restores a state saved with exportState() (the ledger Durable Object does this). */
   constructor(
     private readonly cfg: LedgerConfig,
     private readonly clock: Clock,
+    initial?: LedgerState,
   ) {
-    this.state = emptyLedger(utcDay(clock.nowMs()));
+    this.state = initial ? structuredClone(initial) : emptyLedger(utcDay(clock.nowMs()));
+  }
+
+  /** A copy of the whole state, for persisting. */
+  exportState(): LedgerState {
+    return structuredClone(this.state);
   }
 
   /** Brings the state to the clock's UTC day. Called before every operation. */

@@ -1,7 +1,30 @@
 {
+  // The deployed pipeline (M4). Integration tests use wrangler.integration.jsonc instead.
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "whisper-rag",
   "main": "src/worker.ts",
-  "compatibility_date": "2026-11-01"
-  // Bindings (AI, Vectorize, Queues, Workflows, Durable Objects, R2) are added by the milestone that needs them.
+  "compatibility_date": "2026-11-01",
+  "ai": { "binding": "AI" },
+  "vectorize": [{ "binding": "VECTORS", "index_name": "whisper-rag" }],
+  "r2_buckets": [{ "binding": "OBJECTS", "bucket_name": "whisper-rag" }],
+  "d1_databases": [
+    { "binding": "JOBS", "database_name": "whisper-rag", "database_id": "de5d8c1e-1ecb-46cf-8a8b-4f0b16828b4e", "migrations_dir": "migrations" }
+  ],
+  "durable_objects": { "bindings": [{ "name": "LEDGER", "class_name": "LedgerDO" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["LedgerDO"] }],
+  "workflows": [
+    { "name": "whisper-rag-ingest", "binding": "INGEST", "class_name": "IngestWorkflow" },
+    { "name": "whisper-rag-probe", "binding": "PROBE", "class_name": "ProbeWorkflow" }
+  ],
+  "queues": {
+    "producers": [{ "queue": "whisper-rag-ingest", "binding": "INGEST_QUEUE" }],
+    // One message per invocation: one scheduling pass, inside the per-invocation call budget.
+    "consumers": [{ "queue": "whisper-rag-ingest", "max_batch_size": 1, "max_retries": 3, "dead_letter_queue": "whisper-rag-dlq" }]
+  },
+  // 00:00 UTC: the daily allocation resets, reconsider waiting jobs. Every 15 minutes: the sweep.
+  "triggers": { "crons": ["0 0 * * *", "*/15 * * * *"] },
+  // PROBES enables the M4 measurement probe. Measured 2026-12-11 (docs/m4-measurements.md); off.
+  "vars": { "PROBES": "0" },
+  "observability": { "enabled": true }
+  // API_KEYS is a secret: wrangler secret put API_KEYS  (JSON { "<name>": "<token>" })
 }

@@ -33,6 +33,7 @@ const SRC = {
   vectorizeLimits: `${DOCS}/vectorize/platform/limits/`,
   vectorizeInsert: `${DOCS}/vectorize/best-practices/insert-vectors/`,
   doPricing: `${DOCS}/durable-objects/platform/pricing/`,
+  doLimits: `${DOCS}/durable-objects/platform/limits/`,
   r2Pricing: `${DOCS}/r2/pricing/`,
   r2Start: `${DOCS}/r2/get-started/`,
   whisper: `${DOCS}/workers-ai/models/whisper/`,
@@ -189,6 +190,12 @@ export const LIMITS: Readonly<Record<string, Fact<number | string | boolean>>> =
   "whisperTurbo.reportedNeuronsPer62s": okOn(M3, 48.18, "neurons reported for a 62 s chunk", SRC.aiPricing, "Measured by M3 integration runs; matches 62 x 46.63 / 60 = 48.19."),
   "embed.reportsUsage": okOn(M3, true, "boolean", SRC.bgeBase, "Measured by M3 integration run: bge-base returned usage.prompt_tokens (30 for five short texts)."),
 
+  // Measured on the deployed M4 build (docs/m4-measurements.md)
+  "workflows.d1QueryLimitScope": okOn("2026-12-11", "not per instance", "scope of D1's 50 queries per invocation", SRC.workflows, "Measured by the M4 probe: three steps of 45 D1 queries each (135 total) completed in one instance. No step exceeded 50, so 'per step' and 'not enforced in Workflows' are not told apart; the design keeps each step under 50."),
+  "workflows.r2ReadsInOneStepObserved": okOn("2026-12-11", 120, "R2 reads in one step", SRC.workers, "Measured by the M4 probe: 120 R2 reads in one step completed. Consistent with 1,000 calls to Cloudflare services per invocation."),
+  "r2.sha256MismatchRejected": okOn("2026-12-11", true, "boolean", SRC.r2Start, "Measured on M4 deploy: put with a wrong sha256 fails with error 10037; the API returns 400. Checks a chunk against the hash the client sends, not against the manifest's contentHash."),
+  "workflows.ingestRunCpuMsObserved": okOn("2026-12-11", 97, "ms CPU for one whole ingest run (about 14 steps)", SRC.workflows, "Measured on M4 deploy via wrangler tail; per-step CPU is not reported, so the 10 ms per-step limit is not shown to hold for every step."),
+
   // Queues (Free)
   "queues.opsPerDay": ok(10_000, "operations/day", SRC.queuesPricing),
   "queues.opChunkKb": ok(64, "KB per operation", SRC.queuesPricing, "One op per 64 KB written, read or deleted; each retry is another read."),
@@ -215,6 +222,8 @@ export const LIMITS: Readonly<Record<string, Fact<number | string | boolean>>> =
   "durableObjects.rowsWrittenPerDay": ok(100_000, "rows/day", SRC.doPricing),
   "durableObjects.rowsReadPerDay": ok(5_000_000, "rows/day", SRC.doPricing),
   "durableObjects.storageGb": ok(5, "GB", SRC.doPricing),
+  "durableObjects.maxRowBytes": okOn("2026-12-11", 8_000_000, "bytes per string, BLOB or row (SQLite backend)", SRC.doLimits, "The M4 ledger keeps its whole state in one row (about 2 KB per job with 5 attempts, kept for 3 days)."),
+  "durableObjects.maxSqlStatementBytes": okOn("2026-12-11", 100_000, "bytes", SRC.doLimits),
 
   // R2
   "r2.freeStorageGb": ok(10, "GB-month/month", SRC.r2Pricing),

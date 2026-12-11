@@ -5,3 +5,4 @@ dist
 .superpowers
 spike/audio/
 spike/.token
+.whisper.json

@@ -55,6 +55,23 @@ export function validateManifest(m: ChunkManifest): { ok: true } | { ok: false; 
   return { ok: true };
 }
 
+/** How the upload CLI pre-splits audio: 120 s chunks overlapping by 2 s, the last one shorter. */
+export const CHUNK_SEC = 120;
+export const OVERLAP_SEC = 2;
+
+export function planChunks(totalSec: number, chunkSec = CHUNK_SEC, overlapSec = OVERLAP_SEC): AudioChunk[] {
+  if (!(totalSec > 0)) throw new RangeError(`totalSec must be positive, got ${totalSec}`);
+  const chunks: AudioChunk[] = [];
+  for (let s = 0, i = 0; ; i++) {
+    if (totalSec - s <= chunkSec) {
+      chunks.push({ index: i, startSec: s, durationSec: totalSec - s });
+      return chunks;
+    }
+    chunks.push({ index: i, startSec: s, durationSec: chunkSec });
+    s += chunkSec - overlapSec;
+  }
+}
+
 export interface Word {
   word: string;
   /** Absolute seconds in the original file. */

@@ -35,18 +35,22 @@ export function fakeD1(): D1Like {
   };
 }
 
-export function fakeR2(): R2Like & { data: Map<string, Uint8Array> } {
+export function fakeR2(): R2Like & { data: Map<string, Uint8Array>; puts: { key: string; sha256?: string }[] } {
   const data = new Map<string, Uint8Array>();
+  const puts: { key: string; sha256?: string }[] = [];
   const enc = new TextEncoder();
   return {
     data,
+    puts,
     get: async (key) => {
       const v = data.get(key);
       if (!v) return null;
       return { text: async () => new TextDecoder().decode(v), arrayBuffer: async () => v.slice().buffer };
     },
-    put: async (key, value) => {
-      data.set(key, typeof value === "string" ? enc.encode(value) : new Uint8Array(value));
+    put: async (key, value, options) => {
+      puts.push(options?.sha256 ? { key, sha256: options.sha256 } : { key });
+      const bytes = typeof value === "string" ? enc.encode(value) : value instanceof ArrayBuffer ? new Uint8Array(value) : new Uint8Array(await new Response(value).arrayBuffer());
+      data.set(key, bytes);
     },
     delete: async (keys) => {
       for (const k of Array.isArray(keys) ? keys : [keys]) data.delete(k);
