@@ -1,0 +1,13 @@
+[
+  {
+    "id": "leopard",
+    "jobId": "j_d2b09d3a1bac7060985711397a55ade1",
+    "seconds": 541,
+    "estimateN": 614.794,
+    "committedBeforeN": 111.197,
+    "committedAfterN": 568.491,
+    "spentN": 457.294,
+    "readyAfterSec": 697,
+    "day": "2026-12-15"
+  }
+]
