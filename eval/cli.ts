@@ -1,9 +1,13 @@
 /** pnpm eval <command>: the M7 evaluation scripts. */
 import { fetchCorpus } from "./fetch";
+import { ingestItem } from "./ingest";
+import { pullWords } from "./pull-words";
 
 const [cmd, ...args] = process.argv.slice(2);
 const commands: Record<string, () => Promise<void>> = {
   fetch: () => fetchCorpus(args.includes("--record")),
+  ingest: () => (args[0] ? ingestItem(args[0]) : Promise.reject(new Error("usage: pnpm eval ingest <id>"))),
+  "pull-words": () => pullWords(),
 };
 const run = cmd ? commands[cmd] : undefined;
 if (!run) {
