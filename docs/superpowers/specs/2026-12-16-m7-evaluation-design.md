@@ -1,6 +1,6 @@
 # M7 design: evaluation
 
-Status: draft for the owner's approval, 2026-12-16. It builds on M6 as merged to `main` (`5b7ef1f`).
+Status: approved by the owner on 2026-12-16, with a spend cap of 2,200 N (at most 1,600 N in production and 600 N in the test environment). It builds on M6 as merged to `main` (`5b7ef1f`).
 
 ## Intent
 
@@ -98,7 +98,7 @@ The project spec asks for:
 - **Audio is not committed.** It is git-ignored, as now. A script downloads each file from its archive.org URL and checks it against a committed SHA-256.
 - **Committed:** the book texts (public domain) and the derived references and questions, as JSON.
 
-## Spend (needs the owner's yes before any Neurons are spent)
+## Spend (approved 2026-12-16)
 
 | Item | Where | Estimate |
 |---|---|---|
