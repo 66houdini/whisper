@@ -83,6 +83,30 @@ describe("VectorizeStore on real Vectorize", () => {
   });
 });
 
+describe("VectorizeStore.query on real Vectorize (M6, 0 Neurons)", () => {
+  it("a query filtered to another key returns none of this key's vectors", { timeout: 600_000 }, async () => {
+    const id = `it-q-${runId()}`;
+    const values = Array.from({ length: 768 }, (_, i) => Math.cos(i * 0.37));
+    const metadata = { jobId: `job-${id}`, apiKey: `owner-${runId()}`, chunkIndex: 0, startSec: 0, endSec: 10, text: "a test chunk" };
+    await call("/vectors/upsert", { records: [{ id, values, metadata }] });
+    try {
+      // Wait until the owner's own query sees it, so the other key's empty answer means the filter, not lag.
+      let own: { id: string }[] = [];
+      const t0 = Date.now();
+      while (!own.some((m) => m.id === id) && Date.now() - t0 < 300_000) {
+        own = (await call<{ matches: { id: string }[] }>("/vectors/query", { vector: values, topK: 5, apiKey: metadata.apiKey })).body.matches;
+        if (!own.some((m) => m.id === id)) await new Promise((r) => setTimeout(r, 10_000));
+      }
+      fact("vectorize.querySecondsUntilVisible", Math.round((Date.now() - t0) / 1000));
+      expect(own.map((m) => m.id)).toContain(id);
+      const other = (await call<{ matches: { id: string }[] }>("/vectors/query", { vector: values, topK: 5, apiKey: `intruder-${runId()}` })).body.matches;
+      expect(other.map((m) => m.id)).not.toContain(id);
+    } finally {
+      await call("/vectors/delete", { ids: [id] });
+    }
+  });
+});
+
 describe("Vectorize mutation ids (M5, 0 Neurons)", () => {
   const ids = Array.from({ length: 5 }, (_, i) => `mut-${runId()}-${i}`);
 
@@ -133,6 +157,15 @@ describe("WorkersAiModelClient on real Workers AI", () => {
     expect(w.every((x) => x.word === x.word.trim() && x.word.length > 0)).toBe(true);
     fact("turbo.62s.neurons", r.body.neurons);
     expect(r.body.neurons).toBeCloseTo((62 * 46.63) / 60, 1);
+  });
+
+  it("reranks with scores in [0, 1], relevant first, and reports its input tokens (M6)", async () => {
+    const r = await call<{ scores: number[]; inputTokens: number | null }>("/model/rerank", { query: "Who wrote The Art of War?", texts: ["The weather was cold.", "Sun Tzu wrote The Art of War."] });
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    fact("rerank.adapter", r.body);
+    for (const s of r.body.scores) expect(s >= 0 && s <= 1).toBe(true);
+    expect(r.body.scores[1]!).toBeGreaterThan(r.body.scores[0]!);
+    expect(r.body.inputTokens).toBeGreaterThan(0);
   });
 
   it("completes a short prompt with usage", async () => {

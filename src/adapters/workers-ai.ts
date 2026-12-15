@@ -138,10 +138,15 @@ export class WorkersAiModelClient implements ModelClient {
       const id = isObj(r) ? num(r["id"]) : undefined;
       const score = isObj(r) ? num(r["score"]) : undefined;
       if (id === undefined || score === undefined || !Number.isInteger(id) || id < 0 || id >= req.texts.length) throw unreadable("rerank");
-      scores[id] = 1 / (1 + Math.exp(-score));
+      // Measured 2026-12-15: the service returns scores already in [0, 1], not the raw logits the docs describe.
+      if (score < 0 || score > 1) throw unreadable("rerank");
+      scores[id] = score;
     }
     if (scores.some((s) => s === undefined)) throw unreadable("rerank");
+    // Measured 2026-12-15: cost is reported in meta (cost_metric_name_1 "input_tokens"), not in usage.
+    const meta = isObj(raw["meta"]) ? raw["meta"] : {};
+    const metaTokens = meta["cost_metric_name_1"] === "input_tokens" ? num(meta["cost_metric_value_1"]) : undefined;
     const usage = isObj(raw["usage"]) ? raw["usage"] : {};
-    return { scores: scores as number[], inputTokens: num(usage["prompt_tokens"]) ?? null };
+    return { scores: scores as number[], inputTokens: metaTokens ?? num(usage["prompt_tokens"]) ?? null };
   }
 }

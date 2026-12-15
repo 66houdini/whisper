@@ -1,7 +1,8 @@
 /**
- * One end-to-end ingest through the real adapters, one Workflow step per request. Spends about 100
- * Neurons (two 62 s chunks, one cleanup call, embeddings). The content hash is salted per run, so a
- * previous run's stored outputs can never make this one look free.
+ * One end-to-end ingest through the real adapters, one Workflow step per request, then questions over
+ * the clip (M6). Spends about 100 Neurons on the ingest (two 62 s chunks, one cleanup call, embeddings)
+ * and a few on the questions; the run's guard refuses any call that could take real spend past 155 N.
+ * The content hash is salted per run, so a previous run's stored outputs can never make this one look free.
  */
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -9,9 +10,10 @@ import { afterAll, beforeAll, expect, it } from "vitest";
 import { appendFileSync } from "node:fs";
 import { call, fact, newRun, putAudio, runId, spendOf } from "./client";
 
-// Its own run, so its own 300 N guard: what earlier test files spent cannot refuse its calls.
+// Its own run, so its own guard: what earlier test files spent cannot refuse its calls. M6 caps the
+// whole file's real spend at 155 N, as approved on 2026-12-15.
 beforeAll(async () => {
-  await newRun();
+  await newRun({ realCapN: 155 });
 });
 
 it("a two-chunk clip ingests to a ready job with every vector readable at its deterministic id", { timeout: 1_300_000 }, async () => {
@@ -69,6 +71,42 @@ it("a two-chunk clip ingests to a ready job with every vector readable at its de
   expect(Math.max(...calls)).toBeLessThanOrEqual(50);
   fact("e2e.stepCalls", check.body.stepCalls);
   fact("e2e.ledgerVsReportedN", { ledger: check.body.ledgerSpentN, reported: check.body.reportedN });
+
+  // --- questions over the clip (M6) ---
+  type Attempt = { step: string; estimateN: number; chargedN: number; status: string };
+  type Asked = { result: { kind: string; answer?: string; citations?: { jobId: string; startSec: number; endSec: number; text: string }[]; chunks?: { jobId: string; score: number; text: string }[]; by?: string; embeddingCached?: boolean; spentMn: number; step?: string; error?: string }; attempts: Attempt[]; heldN: number; status: string; reportedN: number; calls: number };
+  const ask = async (body: Record<string, unknown>) => {
+    const r = await call<Asked>("/e2e/ask", body);
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    const b = r.body;
+    fact(`ask.${String(body["mode"] ?? "answer")}${body["rerank"] === false ? ".noRerank" : ""}`, { question: body["question"], kind: b.result.kind, by: b.result.by, answer: b.result.answer, citations: b.result.citations?.map((c) => [c.startSec, c.endSec]), chunks: b.result.chunks?.map((c) => Number(c.score.toFixed(3))), cached: b.result.embeddingCached, heldN: b.heldN, attempts: b.attempts, calls: b.calls, error: b.result.error });
+    expect(b.status, "every question releases its hold").toBe("released");
+    for (const a of b.attempts) expect(a.chargedN, `${a.step} charged within its estimate`).toBeLessThanOrEqual(a.estimateN + 1e-9);
+    expect(b.calls, "within 50 calls per invocation").toBeLessThanOrEqual(50);
+    return b;
+  };
+  const q = "What is this recording about?";
+  const first = await ask({ question: q });
+  expect(["answer", "not_found"]).toContain(first.result.kind);
+  if (first.result.kind === "answer") {
+    expect(first.result.citations!.length).toBeGreaterThan(0);
+    for (const c of first.result.citations!) {
+      expect(c.endSec).toBeGreaterThan(c.startSec);
+      expect(c.endSec).toBeLessThanOrEqual(122 + 1);
+    }
+  }
+  expect(first.result.embeddingCached).toBe(false);
+  const again = await ask({ question: `  ${q.toUpperCase()} ` });
+  expect(again.result.embeddingCached, "the repeat reads the cache").toBe(true);
+  expect(again.attempts.some((a) => a.step === "embed")).toBe(false);
+  const withRerank = await ask({ question: q, mode: "retrieve" });
+  expect(withRerank.result.kind).toBe("retrieved");
+  const noRerank = await ask({ question: q, mode: "retrieve", rerank: false });
+  expect(["retrieved", "not_found"]).toContain(noRerank.result.kind);
+  const off = await ask({ question: "What is the boiling point of mercury?" });
+  expect(["answer", "not_found"]).toContain(off.result.kind);
+  fact("ask.offTopicNotFound", off.result.kind === "not_found" ? off.result.by : `answered: ${off.result.answer}`);
+  fact("rerank.raw", (await call<{ raw: unknown }>("/model/rerank-raw")).body.raw);
 });
 
 afterAll(async () => {

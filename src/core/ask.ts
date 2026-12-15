@@ -32,7 +32,8 @@ export const DEFAULT_ASK_CONFIG: AskConfig = {
   maxTopK: 10,
   maxQuestionChars: 1000,
   answerMaxTokens: 400,
-  minRerankScore: 0.2,
+  // Off until M7 measures a threshold: real reranker scores are small (0.000088 for a relevant pair, 2026-12-15).
+  minRerankScore: 0,
   minVectorScore: 0.5,
   staleAfterMs: 20 * 60_000,
   models: { embed: "@cf/baai/bge-base-en-v1.5", llm: "@cf/meta/llama-3.1-8b-instruct-fp8-fast", rerank: "@cf/baai/bge-reranker-base" },

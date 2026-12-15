@@ -1,14 +1,17 @@
 /**
  * Integration-test Worker (M3). Runs the real adapters inside the Workers runtime under `wrangler dev`,
  * against real Workers AI, Vectorize, R2 and D1. Driven over HTTP by test/integration/*.it.test.ts.
- * Never deployed. Every model call is checked against a 300-Neuron budget per run.
+ * Never deployed. Every model call is checked against a 300-Neuron budget per run, and, where a run
+ * sets a real-spend cap (M6), against what Workers AI has reported so far plus the call's upper bound.
  */
 import type { AiLike, D1Like, D1StmtLike, R2Like, VectorizeLike } from "../../src/adapters/bindings";
+import { D1EmbeddingCache } from "../../src/adapters/d1-embedding-cache";
 import { D1JobStore } from "../../src/adapters/d1-job-store";
 import { R2ObjectStore } from "../../src/adapters/r2-object-store";
 import { VectorizeStore } from "../../src/adapters/vectorize-store";
 import { WorkersAiModelClient } from "../../src/adapters/workers-ai";
 import { onIngestRequest, onQueueMessage, type AdmissionDeps } from "../../src/core/admission";
+import { DEFAULT_ASK_CONFIG, parseAskBody, runAsk } from "../../src/core/ask";
 import type { ChunkManifest } from "../../src/core/chunking";
 import { CHUNKER_VERSION, audioKeyFor, jobIdFor, vectorIdFor } from "../../src/core/ids";
 import { measureMp3 } from "../../src/core/mp3";
@@ -66,6 +69,9 @@ function countedD1(db: D1Like): D1Like {
 interface Run {
   estimatedMn: number;
   reportedN: number;
+  /** A cap on real spend: reported so far plus the next call's upper bound (M6). */
+  realCapMn: number | null;
+  asks: number;
   ledger: LocalLedger;
   e2e?: { jobId: string; runNo: number; contentHash: string; outcome?: IngestOutcome; stepCalls: Record<string, number> };
 }
@@ -80,6 +86,9 @@ class GuardedModels implements ModelClient {
   private admit(estimateMn: number): void {
     if (this.run.estimatedMn + estimateMn > BUDGET_MN) {
       throw new FatalError(`integration budget guard: ${(this.run.estimatedMn + estimateMn) / 1000} N would exceed ${BUDGET_MN / 1000} N`);
+    }
+    if (this.run.realCapMn !== null && this.run.reportedN * 1000 + estimateMn > this.run.realCapMn) {
+      throw new FatalError(`integration budget guard: ${this.run.reportedN.toFixed(2)} N reported plus up to ${(estimateMn / 1000).toFixed(2)} N would exceed the ${this.run.realCapMn / 1000} N real-spend cap`);
     }
     this.run.estimatedMn += estimateMn;
   }
@@ -167,7 +176,8 @@ async function handle(req: Request, env: Env): Promise<Response> {
 
   if (path === "/reset" && req.method === "POST") {
     const runId = crypto.randomUUID().slice(0, 8);
-    runs.set(runId, { estimatedMn: 0, reportedN: 0, ledger: new LocalLedger(DEFAULT_LEDGER_CONFIG, clock) });
+    const body = (await req.json().catch(() => ({}))) as { realCapN?: number };
+    runs.set(runId, { estimatedMn: 0, reportedN: 0, realCapMn: typeof body.realCapN === "number" ? body.realCapN * 1000 : null, asks: 0, ledger: new LocalLedger(DEFAULT_LEDGER_CONFIG, clock) });
     return json({ runId });
   }
 
@@ -189,6 +199,40 @@ async function handle(req: Request, env: Env): Promise<Response> {
     }
 
     if (path === "/spend") return json({ estimatedN: run.estimatedMn / 1000, reportedN: run.reportedN });
+
+    if (path === "/vectors/query") {
+      const { vector, topK, apiKey } = (await req.json()) as { vector: number[]; topK: number; apiKey: string };
+      return json({ matches: await s.vectors.query({ vector, topK, apiKey }) });
+    }
+
+    if (path === "/model/rerank") {
+      const { query, texts } = (await req.json()) as { query: string; texts: string[] };
+      return json(await s.models.rerank({ jobId: `it-${runId}`, query, texts }));
+    }
+
+    if (path === "/model/rerank-raw") {
+      // The reranker's own response, unmapped: its fields, and whether it reports usage.
+      const raw = (await env.AI.run(RERANK_MODEL, { query: "Who wrote it?", contexts: [{ text: "Sun Tzu wrote The Art of War." }, { text: "The weather was cold." }] })) as Record<string, unknown>;
+      return json({ raw });
+    }
+
+    if (path === "/e2e/ask") {
+      // One question through runAsk with the real adapters, the run's ledger and the real-spend guard.
+      const parsed = parseAskBody(await req.json(), DEFAULT_ASK_CONFIG);
+      if (!parsed.ok) return json({ error: parsed.error }, 400);
+      const requestId = `it${runId}n${++run.asks}`;
+      const before = run.reportedN;
+      const result = await runAsk(
+        { apiKey: "it", requestId, params: parsed.value },
+        { ledger: run.ledger, models: s.models, vectors: s.vectors, jobs: s.jobs, cache: new D1EmbeddingCache(countedD1(env.JOBS), clock), clock, pricing: config.pricing, config: DEFAULT_ASK_CONFIG },
+      );
+      const snap = await run.ledger.snapshot();
+      const reservation = Object.values(snap.reservations).find((r) => r.id.endsWith(`:${requestId}`));
+      const attempts = Object.values(snap.attempts)
+        .filter((a) => reservation && a.reservationId === reservation.id)
+        .map((a) => ({ step: a.step, estimateN: a.estimateMn / 1000, chargedN: (a.chargedMn ?? 0) / 1000, status: a.status }));
+      return json({ result, attempts, heldN: reservation ? reservation.grantedMn / 1000 : 0, status: reservation?.status ?? "none", reportedN: run.reportedN - before, calls });
+    }
 
     if (path === "/objects/roundtrip") {
       const key = `it/${runId}/roundtrip`;
@@ -215,7 +259,7 @@ async function handle(req: Request, env: Env): Promise<Response> {
 
     if (path === "/wipe") {
       // The integration database is dedicated to these tests: start every suite from empty tables.
-      await env.JOBS.batch([env.JOBS.prepare("DELETE FROM jobs"), env.JOBS.prepare("DELETE FROM attempt_counters")]);
+      await env.JOBS.batch([env.JOBS.prepare("DELETE FROM jobs"), env.JOBS.prepare("DELETE FROM attempt_counters"), env.JOBS.prepare("DELETE FROM query_embeddings")]);
       return json({ ok: true });
     }
 
@@ -323,6 +367,7 @@ async function handle(req: Request, env: Env): Promise<Response> {
         for (let i = 0; i < ids.length; i += 100) await env.VECTORS.deleteByIds(ids.slice(i, i + 100));
         await env.JOBS.prepare("DELETE FROM jobs WHERE id = ?").bind(e2e.jobId).run();
         await env.JOBS.prepare("DELETE FROM attempt_counters WHERE job_id = ?").bind(e2e.jobId).run();
+        await env.JOBS.prepare("DELETE FROM query_embeddings").run(); // the dedicated test database: this run's questions only
       }
       let deleted = 0;
       for (const prefix of ["seg/", "words/", "meta/", "chunks/", "emb/", `audio/`, `it/${runId}/`]) {

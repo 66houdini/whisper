@@ -7,9 +7,9 @@ let override: string | undefined;
 /** The current run: the suite's, unless a test file opened its own with `newRun()`. */
 export const runId = () => override ?? inject("runId");
 
-/** Opens a fresh run (its own 300 N guard) for one test file. */
-export async function newRun(): Promise<string> {
-  const r = (await (await fetch(`${BASE}/reset`, { method: "POST" })).json()) as { runId: string };
+/** Opens a fresh run (its own 300 N guard, and optionally a cap on real spend) for one test file. */
+export async function newRun(opts: { realCapN?: number } = {}): Promise<string> {
+  const r = (await (await fetch(`${BASE}/reset`, { method: "POST", body: JSON.stringify(opts) })).json()) as { runId: string };
   override = r.runId;
   return r.runId;
 }

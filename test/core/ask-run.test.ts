@@ -161,7 +161,7 @@ describe("runAsk (M6)", () => {
     const w = askWorld();
     await w.addJob("k1", "j1", SPIES);
     for (const t of SPIES) w.scripted.rerankScores.set(t, 0.05);
-    const r = await w.ask();
+    const r = await w.ask({ minScore: 0.1 });
     expect(r).toMatchObject({ kind: "not_found", by: "gate" });
     expect(w.scripted.calls.filter((c) => c.kind === "complete")).toEqual([]);
     expect(await w.open()).toEqual([]);

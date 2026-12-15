@@ -232,12 +232,24 @@ describe("VectorizeStore.query (M6)", () => {
 });
 
 describe("WorkersAiModelClient.rerank (M6)", () => {
-  it("returns sigmoid scores in input order, whatever order the response uses; no usage means null tokens", async () => {
-    const { ai, client } = await clientWith(() => ({ response: [{ id: 2, score: 0 }, { id: 0, score: 2 }, { id: 1, score: -2 }] }));
+  it("returns the scores as given, in input order, whatever order the response uses; no usage means null tokens", async () => {
+    // Measured 2026-12-15: the service's scores are already in [0, 1] (0.000088 for a relevant pair).
+    const { ai, client } = await clientWith(() => ({ response: [{ id: 2, score: 0.5 }, { id: 0, score: 0.000088 }, { id: 1, score: 0.97 }] }));
     const r = await client.rerank({ query: "q", texts: ["x", "y", "z"] });
     expect(r.inputTokens).toBeNull();
-    expect(r.scores.map((s) => Number(s.toFixed(4)))).toEqual([0.8808, 0.1192, 0.5]);
+    expect(r.scores).toEqual([0.000088, 0.97, 0.5]);
     expect(ai.calls[0]).toEqual({ model: "@cf/baai/bge-reranker-base", input: { query: "q", contexts: [{ text: "x" }, { text: "y" }, { text: "z" }], top_k: 3 } });
+  });
+  it("reads input tokens from the measured meta field; a score outside [0, 1] is unreadable", async () => {
+    const real = { meta: { cost_metric_name_1: "input_tokens", cost_metric_value_1: 34, cost_metric_name_2: null, cost_metric_value_2: null, neurons: 0.00960938 }, response: [{ id: 0, score: 0.000088 }, { id: 1, score: 0.000037 }] };
+    const a = await clientWith(() => real);
+    expect(await a.client.rerank({ query: "q", texts: ["x", "y"] })).toEqual({ scores: [0.000088, 0.000037], inputTokens: 34 });
+    const other = await clientWith(() => ({ ...real, meta: { cost_metric_name_1: "output_tokens", cost_metric_value_1: 34 } }));
+    expect((await other.client.rerank({ query: "q", texts: ["x", "y"] })).inputTokens).toBeNull();
+    for (const score of [-0.1, 1.5]) {
+      const bad = await clientWith(() => ({ response: [{ id: 0, score }] }));
+      await expect(bad.client.rerank({ query: "q", texts: ["x"] })).rejects.toMatchObject({ kind: "transient", billed: "unknown" });
+    }
   });
   it("reports usage when present; a response missing an index is a transient error with billing unknown", async () => {
     const a = await clientWith(() => ({ response: [{ id: 0, score: 1 }], usage: { prompt_tokens: 12 } }));

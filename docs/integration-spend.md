@@ -28,3 +28,9 @@ Cause of the end-to-end failures in runs 262fc152 and 3eef60ee, found 2026-12-02
 **First complete pass:** run 10f1281e plus its end-to-end run c736ccb7 passed all 16 integration tests in one `pnpm test:integration`, with 153.19 N reported (end-to-end ledger 104.545 N against 104.543 N reported). Before that, run 59e13e62 passed everything except a vector-count check, which could not hold on a shared index while earlier runs' deletions were still applying; it was replaced with a per-id check. Total reported across all integration runs: 964.68 N.
 | 2026-12-11 23:22 | 71dface2 | 0.00 | 0.00 |
 | 2026-12-11 23:27 | b8ea6a27 | 0.00 | 0.00 |
+| 2026-12-15 20:20 | d1b118cf (end to end) | 197.06 | 114.03 |
+| 2026-12-15 20:20 | 592a2ec7 | 0.00 | 0.00 |
+| 2026-12-15 20:35 | 7e0c940a | 0.03 | 0.01 |
+| 2026-12-15 20:37 | 73b5daa0 | 0.00 | 0.00 |
+
+**M6 (2026-12-15), approved up to 155 N in `whisper-rag-it`.** Run d1b118cf ingested the two-chunk clip and asked five questions, with a guard refusing any call that could take reported spend plus that call's upper bound past 155 N. It reported 114.03 N: 103.81 N for the ingest (the ledger recorded 103.812 N) and about 10.2 N for the questions. The guard's 197.06 N "estimated" is the sum of upper bounds it admitted, not spend. Every hold was released, and no attempt charged more than its estimate. The run found that the reranker returns scores already in [0, 1] and reports its input tokens in `meta`, both unlike its docs (see `config/limits.ts`). Run 7e0c940a checked the corrected adapter with one real rerank (0.01 N). Run 73b5daa0 checked that a query filtered to another key returns none of this key's vectors (0 N). M6 integration total: 114.04 N.
