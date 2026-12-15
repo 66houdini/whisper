@@ -20,11 +20,11 @@ export function manifestOf(name: string, chunks: [number, number][]): ChunkManif
 export const THREE = (name = "three") => manifestOf(name, [[0, 120], [118, 120], [236, 60]]);
 export const minutes = (name: string, n: number) => manifestOf(name, Array.from({ length: Math.ceil((n * 60 - 2) / 118) }, (_, i) => [i * 118, 120] as [number, number]));
 
-export function world(opts: { visibility?: (id: string, writeNo: number) => number | null } = {}) {
+export function world(opts: { visibility?: (id: string, writeNo: number) => number | null; processingDelayMs?: number } = {}) {
   const clock = fakeClock(T0);
   const jobs = new MemoryJobStore();
   const objects = new MemoryObjectStore();
-  const vectors = new MemoryVectorStore(clock, opts.visibility);
+  const vectors = new MemoryVectorStore(clock, opts.visibility, { processingDelayMs: opts.processingDelayMs ?? 0 });
   const ledger = new LocalLedger(DEFAULT_LEDGER_CONFIG, clock);
   const models = new ScriptedModels();
   /** Every start requested, including re-issued ones (the real createBatch ignores ids that exist). */

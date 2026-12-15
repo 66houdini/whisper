@@ -150,6 +150,7 @@ export async function runSim(o: RunOptions): Promise<{ metrics: Metrics; violati
   const objects = metered(new MemoryObjectStore(), meter);
   const vectorsInner = new MemoryVectorStore(loop, (_id, writeNo) =>
     writeNo === 1 && faults.roll("vectorNeverVisible") ? null : faults.delayMs("vectorVisibilityMaxMs"),
+    { regressMs: () => (faults.roll("readRegress") ? Math.max(1, faults.delayMs("readRegressMaxMs")) : 0) },
   );
   // Small batch sizes on some seeds, so the second and later embed and upsert batches are exercised.
   const shape = rng.fork("shape");
@@ -209,13 +210,15 @@ export async function runSim(o: RunOptions): Promise<{ metrics: Metrics; violati
       if (o.plantBug === "verify-lies") return ids.map((id) => ({ id, values: [], metadata: { jobId: "", apiKey: "", chunkIndex: 0, startSec: 0, endSec: 0, text: "" } }));
       return vectorsInner.getByIds(ids);
     },
+    // verify-lies also claims every write processed, so the planted bug is not hidden by the mutation check.
+    processedUpTo: async () => (o.plantBug === "verify-lies" ? { mutationId: null, atMs: Number.MAX_SAFE_INTEGER } : vectorsInner.processedUpTo()),
   };
   const checkReady = async (j: Job) => {
     const prev = await jobsInner.get(j.id);
     if (j.state === "ready" && prev?.state !== "ready") {
       // ready must mean searchable: every vector readable at this moment
       const ids = expectedIds(j);
-      const visible = await vectorsInner.getByIds(ids);
+      const visible = await vectorsInner.readable(ids);
       if (visible.length !== ids.length) violate("ready-implies-readable", `${j.id} marked ready with ${ids.length - visible.length} of ${ids.length} vectors not yet readable`);
     }
   };
@@ -267,6 +270,7 @@ export async function runSim(o: RunOptions): Promise<{ metrics: Metrics; violati
   };
   const models = metered(pinned, meter, (m) => (m === "transcribe" ? 2 : 1)); // a transcription reads R2, then calls AI
   const vectorsMetered = metered(vectors, meter, (m, a) => {
+    if (m === "processedUpTo") return 1; // one describe() call
     const n = (a[0] as unknown[]).length;
     if (m === "upsert") return Math.max(1, Math.ceil(n / UPSERT_BATCH));
     return unbatched ? n : Math.max(1, Math.ceil(n / GETBYIDS_BATCH));

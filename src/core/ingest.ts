@@ -27,6 +27,7 @@ import {
   type StepRunner,
   type VectorRecord,
   type VectorStore,
+  type ProcessedUpTo,
 } from "./ports";
 
 export interface IngestConfig {
@@ -204,6 +205,26 @@ const tokenBound = (text: string, overhead: number) => utf8.encode(text).length 
 
 // ---------- the pipeline ----------
 
+/** The upsert step's checkpoint (M5). Before M5 it was the record count alone. */
+export interface WrittenBatch {
+  count: number;
+  mutationId: string | null;
+  writtenAtMs: number | null;
+}
+const LEGACY_BATCH = { mutationId: null, writtenAtMs: null };
+
+/**
+ * Whether the index has processed a write. Mutation ids are random (measured M5), so they cannot be
+ * compared: the write counts as processed when the index names its mutation, or reports a processed
+ * time at or after the moment the upsert returned. describe() reads can go backwards; a backward read
+ * only names an older mutation and time, so it can delay verify but never pass it.
+ */
+export function mutationReached(mine: { mutationId: string | null; writtenAtMs: number | null }, seen: ProcessedUpTo): boolean {
+  if (mine.mutationId === null && mine.writtenAtMs === null) return true;
+  if (mine.mutationId !== null && seen.mutationId === mine.mutationId) return true;
+  return mine.writtenAtMs !== null && seen.atMs !== null && seen.atMs >= mine.writtenAtMs;
+}
+
 export async function runIngest(jobId: string, runNo: number, step: StepRunner, deps: IngestDeps): Promise<IngestOutcome> {
   const { jobs, objects, vectors, ledger, models, clock, config } = deps;
   const keys = objectKeys(config);
@@ -329,18 +350,21 @@ export async function runIngest(jobId: string, runNo: number, step: StepRunner, 
 
     const upsertBatches = Math.ceil(chunkCount / config.upsertBatch);
     for (let b = 0; b < upsertBatches; b++) {
-      await step.do(`upsert:${b}`, async () => {
+      const written = await step.do(`upsert:${b}`, async (): Promise<WrittenBatch> => {
         const recs = await records(b * config.upsertBatch, (b + 1) * config.upsertBatch);
-        await vectors.upsert(recs);
-        return recs.length;
+        const { mutationId } = await vectors.upsert(recs);
+        return { count: recs.length, mutationId, writtenAtMs: clock.nowMs() };
       });
-      // Vectorize writes become visible asynchronously: wait for them rather than assume read-your-writes.
+      // Vectorize writes become visible asynchronously: wait for them rather than assume read-your-writes,
+      // and for the index to report this batch processed, since a read can come from a replica that is behind.
       await step.do(`verify:${b}`, async () => {
         const ids = Array.from({ length: Math.min(config.upsertBatch, chunkCount - b * config.upsertBatch) }, (_, k) =>
           vectorIdFor(job.id, CHUNKER_VERSION, b * config.upsertBatch + k),
         );
         const got = await vectors.getByIds(ids);
         if (got.length < ids.length) throw new RetryableError(`${ids.length - got.length} of ${ids.length} vectors not visible yet`);
+        const mine = typeof written === "number" ? LEGACY_BATCH : written;
+        if (!mutationReached(mine, await vectors.processedUpTo())) throw new RetryableError(`the index has not processed mutation ${mine.mutationId} yet`);
         return got.length;
       });
     }

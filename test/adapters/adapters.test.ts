@@ -30,6 +30,21 @@ const rec = (i: number, text = `chunk ${i}`): VectorRecord => ({
 });
 
 describe("VectorizeStore", () => {
+  it("returns the last upsert call's mutation id, and reads processedUpTo as measured (string ids and ISO times; numbers too)", async () => {
+    const v = fakeVectorize();
+    const s = new VectorizeStore(v);
+    const recs = Array.from({ length: 1001 }, (_, i) => ({ id: `v${i}`, values: [1], metadata: { jobId: "j", apiKey: "k", chunkIndex: i, startSec: 0, endSec: 1, text: "t" } }));
+    expect(await s.upsert(recs)).toEqual({ mutationId: "m2" }); // two calls of at most 1000
+    v.describe = async () => ({ vectorCount: 1, processedUpToMutation: "31d94a7d-0000", processedUpToDatetime: "2026-12-11T23:23:52.902Z" });
+    expect(await s.processedUpTo()).toEqual({ mutationId: "31d94a7d-0000", atMs: Date.parse("2026-12-11T23:23:52.902Z") });
+    v.describe = async () => ({ vectorCount: 1, processedUpToMutation: 7, processedUpToDatetime: 1_765_000_000_000 });
+    expect(await s.processedUpTo()).toEqual({ mutationId: "7", atMs: 1_765_000_000_000 });
+    v.describe = async () => ({ vectorCount: 0 });
+    expect(await s.processedUpTo()).toEqual({ mutationId: null, atMs: null });
+    v.describe = async () => ({ vectorCount: 0, processedUpToMutation: "", processedUpToDatetime: "not a date" });
+    expect(await s.processedUpTo()).toEqual({ mutationId: null, atMs: null });
+  });
+
   it("splits upserts into calls of at most 1,000 and lookups into calls of the configured size", async () => {
     const v = fakeVectorize();
     const s = new VectorizeStore(v, { getByIdsBatch: 20 });

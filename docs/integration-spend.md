@@ -26,3 +26,5 @@ Cause of the end-to-end failures in runs 262fc152 and 3eef60ee, found 2026-12-02
 | 2026-12-01 23:59 | 10f1281e | 50.84 | 48.65 |
 
 **First complete pass:** run 10f1281e plus its end-to-end run c736ccb7 passed all 16 integration tests in one `pnpm test:integration`, with 153.19 N reported (end-to-end ledger 104.545 N against 104.543 N reported). Before that, run 59e13e62 passed everything except a vector-count check, which could not hold on a shared index while earlier runs' deletions were still applying; it was replaced with a per-id check. Total reported across all integration runs: 964.68 N.
+| 2026-12-11 23:22 | 71dface2 | 0.00 | 0.00 |
+| 2026-12-11 23:27 | b8ea6a27 | 0.00 | 0.00 |

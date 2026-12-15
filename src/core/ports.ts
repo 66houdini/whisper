@@ -45,9 +45,18 @@ export interface VectorRecord {
 }
 
 /** Writes may become visible to reads only after a delay, as in Vectorize. */
+/** How far the index has processed writes: describe().processedUpToMutation / processedUpToDatetime. */
+export interface ProcessedUpTo {
+  mutationId: string | null;
+  atMs: number | null;
+}
+
 export interface VectorStore {
-  upsert(vectors: VectorRecord[]): Promise<void>;
+  /** The mutation id of the (last) write; null if the store reports none. */
+  upsert(vectors: VectorRecord[]): Promise<{ mutationId: string | null }>;
   getByIds(ids: string[]): Promise<VectorRecord[]>;
+  /** May go backwards between reads (measured M5): read it as a lower bound, never as a promise. */
+  processedUpTo(): Promise<ProcessedUpTo>;
 }
 
 export interface ObjectStore {

@@ -32,7 +32,8 @@ export interface VectorizeLike {
   upsert(vectors: { id: string; values: number[]; metadata?: Record<string, unknown> }[]): Promise<{ mutationId: string }>;
   getByIds(ids: string[]): Promise<{ id: string; values: number[] | Float32Array | Float64Array; metadata?: Record<string, unknown> }[]>;
   deleteByIds(ids: string[]): Promise<unknown>;
-  describe(): Promise<{ vectorCount: number }>;
+  /** processedUpTo* are strings (a UUID, an ISO time) as measured in M5; numbers in some type versions. */
+  describe(): Promise<{ vectorCount: number; processedUpToMutation?: string | number; processedUpToDatetime?: string | number }>;
 }
 
 export interface D1StmtLike {

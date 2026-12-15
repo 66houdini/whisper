@@ -223,7 +223,7 @@ async function handle(req: Request, env: Env): Promise<Response> {
     if (path === "/vectors/upsert") {
       const { records } = (await req.json()) as { records: Parameters<VectorizeStore["upsert"]>[0] };
       const r = await env.VECTORS.upsert(records.map((x) => ({ id: x.id, values: x.values, metadata: x.metadata })));
-      return json({ mutationId: r.mutationId });
+      return json({ mutationId: r.mutationId, returnedAt: new Date().toISOString() });
     }
     if (path === "/vectors/get") {
       const { ids, raw } = (await req.json()) as { ids: string[]; raw?: boolean };

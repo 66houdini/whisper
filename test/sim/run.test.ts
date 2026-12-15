@@ -32,6 +32,12 @@ describe("runSim", () => {
     }
   }, 120_000);
 
+  it("reads that go backwards (20% of vector reads) never let a job be marked ready unreadable or written twice", async () => {
+    const r = await runSim({ ...DEFAULT_RUN, seed: 3, faults: { ...DEFAULT_FAULTS, readRegress: 0.2 } });
+    expect(r.metrics.faultsFired["readRegress"] ?? 0).toBeGreaterThan(0);
+    expect(r.violations).toEqual([]);
+  }, 120_000);
+
   it("is deterministic: the same seed gives identical metrics and trace", async () => {
     const a = await runSim({ ...DEFAULT_RUN, seed: 7, trace: true });
     const b = await runSim({ ...DEFAULT_RUN, seed: 7, trace: true });

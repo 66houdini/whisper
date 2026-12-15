@@ -2,7 +2,7 @@
  * VectorStore over Vectorize. Writes are asynchronous in Vectorize: an upsert returns a mutation id
  * and becomes readable later, which is why core verifies by reading back (the verify step).
  */
-import type { VectorRecord, VectorStore } from "../core/ports";
+import type { ProcessedUpTo, VectorRecord, VectorStore } from "../core/ports";
 import type { VectorizeLike } from "./bindings";
 
 /** Documented limit for one binding upsert call. */
@@ -38,16 +38,27 @@ export class VectorizeStore implements VectorStore {
     this.getByIdsBatch = opts.getByIdsBatch ?? DEFAULT_GETBYIDS_BATCH;
   }
 
-  async upsert(vectors: VectorRecord[]): Promise<void> {
+  /** Returns the last call's mutation id: the index processes mutations in order, so reaching it covers the rest. */
+  async upsert(vectors: VectorRecord[]): Promise<{ mutationId: string | null }> {
+    let mutationId: string | null = null;
     for (let i = 0; i < vectors.length; i += UPSERT_BATCH) {
-      await this.index.upsert(
+      const r = await this.index.upsert(
         vectors.slice(i, i + UPSERT_BATCH).map((v) => ({
           id: v.id,
           values: v.values,
           metadata: { ...v.metadata, text: truncateUtf8(v.metadata.text, MAX_METADATA_TEXT_BYTES) },
         })),
       );
+      mutationId = r?.mutationId ? String(r.mutationId) : null;
     }
+    return { mutationId };
+  }
+
+  async processedUpTo(): Promise<ProcessedUpTo> {
+    const d = await this.index.describe();
+    const at = d.processedUpToDatetime;
+    const atMs = typeof at === "number" ? at : typeof at === "string" ? Date.parse(at) : NaN;
+    return { mutationId: d.processedUpToMutation === undefined || d.processedUpToMutation === "" ? null : String(d.processedUpToMutation), atMs: Number.isFinite(atMs) ? atMs : null };
   }
 
   async getByIds(ids: string[]): Promise<VectorRecord[]> {
