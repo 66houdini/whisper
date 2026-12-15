@@ -1,7 +1,7 @@
 /** In-memory port implementations, shared by core tests and the simulator. */
 import type { Clock } from "../src/core/clock";
 import type { Job, JobState } from "../src/core/job-state";
-import type { JobStore, ObjectStore, VectorMatch, VectorRecord, VectorStore, ProcessedUpTo } from "../src/core/ports";
+import type { EmbeddingCache, JobStore, ObjectStore, VectorMatch, VectorRecord, VectorStore, ProcessedUpTo } from "../src/core/ports";
 
 export class MemoryJobStore implements JobStore {
   private readonly jobs = new Map<string, Job>();
@@ -178,5 +178,17 @@ export class MemoryVectorStore implements VectorStore {
   /** Everything written, visible or not: the eventual state, for invariants. */
   all(): VectorRecord[] {
     return [...this.records.values()].map((r) => structuredClone(r.record));
+  }
+}
+
+/** Question embeddings in memory (M6). */
+export class MemoryEmbeddingCache implements EmbeddingCache {
+  readonly entries = new Map<string, number[]>();
+  async get(key: string): Promise<number[] | null> {
+    const v = this.entries.get(key);
+    return v ? [...v] : null;
+  }
+  async put(key: string, vector: number[]): Promise<void> {
+    if (!this.entries.has(key)) this.entries.set(key, [...vector]);
   }
 }

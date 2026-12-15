@@ -3,8 +3,11 @@
  * cost; after the search it grows the hold to a byte bound for the chunks actually returned, so
  * every hold is a true upper bound on what the question can be charged.
  */
+import { nextUtcResetMs, type Clock } from "./clock";
 import { sha256Hex } from "./ids";
-import { costMn, tokenBound, type PricingTable } from "./pricing";
+import type { Refusal } from "./ledger-math";
+import { ModelError, type EmbeddingCache, type JobStore, type Ledger, type ModelClient, type VectorMatch, type VectorStore } from "./ports";
+import { costMn, toMilliNeurons, tokenBound, type PricingTable } from "./pricing";
 
 export interface AskConfig {
   /** Candidates searched when reranking; without rerank, topK are searched. */
@@ -141,4 +144,170 @@ const bare = (s: string) => s.trim().toLowerCase().replace(/[.!\s]+$/, "");
 
 export function saysNotFound(answer: string): boolean {
   return bare(answer) === bare(NOT_FOUND_REPLY);
+}
+
+// ---------- one question under the ledger ----------
+
+export interface AskDeps {
+  ledger: Ledger;
+  models: ModelClient;
+  vectors: VectorStore;
+  jobs: JobStore;
+  cache: EmbeddingCache;
+  clock: Clock;
+  pricing: PricingTable;
+  config: AskConfig;
+}
+
+export interface Citation {
+  jobId: string;
+  startSec: number;
+  endSec: number;
+  text: string;
+}
+
+export interface RankedChunk extends Citation {
+  chunkIndex: number;
+  score: number;
+}
+
+export type AskStep = "ledger" | "embed" | "search" | "rerank" | "answer";
+
+export type AskResult =
+  | { kind: "answer"; answer: string; citations: Citation[]; spentMn: number; embeddingCached: boolean }
+  | { kind: "not_found"; by: "gate" | "model"; spentMn: number; embeddingCached: boolean }
+  | { kind: "retrieved"; chunks: RankedChunk[]; spentMn: number; embeddingCached: boolean }
+  | { kind: "budget"; reason: Refusal; resetsAtMs: number; spentMn: number }
+  | { kind: "failed"; step: AskStep; error: string; spentMn: number };
+
+const BUDGET_REFUSALS: readonly Refusal[] = ["insufficient_pool", "key_quota", "exceeds_daily_budget"];
+const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
+const citationOf = (m: VectorMatch): Citation => ({ jobId: m.metadata.jobId, startSec: m.metadata.startSec, endSec: m.metadata.endSec, text: m.metadata.text });
+
+type Step<T> = { ok: true; value: T } | { ok: false; result: AskResult };
+
+/**
+ * Answers one question from the asking key's ready audio. Holds the embedding's cost, searches, grows
+ * the hold to the byte bound of what the search returned, then reranks and answers. Every path ends
+ * with the reservation released; a model call that may have been billed is charged at its estimate.
+ */
+export async function runAsk(req: { apiKey: string; requestId: string; params: AskParams }, deps: AskDeps): Promise<AskResult> {
+  const { ledger, models, vectors, jobs, cache, clock, pricing, config: cfg } = deps;
+  const p = req.params;
+  const rid = askReservationId(req.apiKey, clock.nowMs(), req.requestId);
+  let spentMn = 0;
+  const budget = (reason: Refusal): AskResult => ({ kind: "budget", reason, resetsAtMs: nextUtcResetMs(clock.nowMs()), spentMn });
+  const failed = (step: AskStep, error: string): AskResult => ({ kind: "failed", step, error, spentMn });
+  const refused = (reason: Refusal): AskResult => (BUDGET_REFUSALS.includes(reason) ? budget(reason) : failed("ledger", `ledger refused: ${reason}`));
+
+  const embedHold = embedHoldMn(pricing, cfg, p.question);
+  const reserved = await ledger.reserve({ id: rid, pool: "query", apiKey: req.apiKey, amountMn: embedHold });
+  if (!reserved.ok) return refused(reserved.reason);
+
+  /** One billed model call as a ledger attempt, committed with its cost or, if it may have run, its estimate. */
+  const attempt = async <T>(step: "embed" | "rerank" | "answer", model: string, estimateMn: number, call: () => Promise<{ value: T; actualMn: number }>): Promise<Step<T>> => {
+    const attemptId = `${rid}:${step}`;
+    const begun = await ledger.beginAttempt({ attemptId, reservationId: rid, model, step, attemptNo: 1, estimateMn });
+    if (!begun.ok) return { ok: false, result: refused(begun.reason) };
+    let out: { value: T; actualMn: number };
+    try {
+      out = await call();
+    } catch (e) {
+      const charge = e instanceof ModelError && e.billed === "no" ? 0 : estimateMn;
+      await ledger.commitAttempt({ attemptId, actualMn: charge });
+      spentMn += charge;
+      // The provider's own daily allocation ran out: the caller should come back after the reset.
+      if (e instanceof ModelError && e.kind === "budget_exhausted") return { ok: false, result: budget("insufficient_pool") };
+      return { ok: false, result: failed(step, message(e)) };
+    }
+    await ledger.commitAttempt({ attemptId, actualMn: out.actualMn });
+    spentMn += out.actualMn;
+    return { ok: true, value: out.value };
+  };
+
+  try {
+    // 1. The question's embedding, from the key's cache when it has one.
+    const key = cacheKeyFor(req.apiKey, cfg.models.embed, p.question);
+    let vector: number[] | null = null;
+    try {
+      vector = await cache.get(key);
+    } catch {
+      vector = null; // an unreadable cache is a miss
+    }
+    const embeddingCached = vector !== null;
+    if (!vector) {
+      const e = await attempt("embed", cfg.models.embed, embedHold, async () => {
+        const r = await models.embed({ jobId: rid, texts: [p.question] });
+        const v = r.vectors[0];
+        if (r.vectors.length !== 1 || !v) throw new ModelError("transient", "unknown", `expected one vector, got ${r.vectors.length}`);
+        return { value: v, actualMn: costMn(pricing, cfg.models.embed, { kind: "tokens", inputTokens: r.inputTokens, outputTokens: 0 }) };
+      });
+      if (!e.ok) return e.result;
+      vector = e.value;
+      try {
+        await cache.put(key, vector);
+      } catch {
+        // a cache that cannot be written only costs the next asker an embedding
+      }
+    }
+
+    // 2. Search the key's vectors; keep only its own chunks of ready jobs.
+    let matches: VectorMatch[];
+    try {
+      const found = await vectors.query({ vector, topK: p.rerank ? Math.max(cfg.candidatesWithRerank, p.topK) : p.topK, apiKey: req.apiKey });
+      const own = found.filter((m) => m.metadata.apiKey === req.apiKey);
+      const jobIds = [...new Set(own.map((m) => m.metadata.jobId))];
+      const ready = new Set((jobIds.length ? await jobs.getMany(jobIds) : []).filter((j) => j.state === "ready" && j.apiKey === req.apiKey).map((j) => j.id));
+      matches = own.filter((m) => ready.has(m.metadata.jobId));
+    } catch (e) {
+      return failed("search", message(e));
+    }
+    if (!matches.length) return { kind: "not_found", by: "gate", spentMn, embeddingCached };
+
+    // 3. Grow the hold to the byte bound of what was found, before any further spend.
+    const texts = matches.map((m) => m.metadata.text);
+    const grow = growHoldMn(pricing, cfg, p, texts);
+    if (grow > 0) {
+      const x = await ledger.extend({ id: rid, extensionId: `${rid}:grow`, extraMn: grow });
+      if (!x.ok) return refused(x.reason);
+    }
+
+    // 4. Rerank, or keep the search's order.
+    let ranked: { m: VectorMatch; score: number }[];
+    if (p.rerank) {
+      const est = rerankEstimateMn(pricing, cfg, p.question, texts);
+      const r = await attempt("rerank", cfg.models.rerank, est, async () => {
+        const out = await models.rerank({ query: p.question, texts });
+        if (out.scores.length !== texts.length) throw new ModelError("transient", "unknown", `expected ${texts.length} scores, got ${out.scores.length}`);
+        return { value: out.scores, actualMn: out.inputTokens === null ? est : costMn(pricing, cfg.models.rerank, { kind: "tokens", inputTokens: out.inputTokens, outputTokens: 0 }) };
+      });
+      if (!r.ok) return r.result;
+      ranked = matches.map((m, i) => ({ m, score: r.value[i]! })).sort((a, b) => b.score - a.score);
+    } else {
+      ranked = matches.map((m) => ({ m, score: m.score }));
+    }
+    const kept = ranked.slice(0, p.topK);
+
+    // 5. Relevance gate: nothing relevant means no answer is paid for.
+    const threshold = p.minScore ?? (p.rerank ? cfg.minRerankScore : cfg.minVectorScore);
+    if (!kept.length || kept[0]!.score < threshold) return { kind: "not_found", by: "gate", spentMn, embeddingCached };
+
+    if (p.mode === "retrieve") {
+      return { kind: "retrieved", chunks: kept.map(({ m, score }) => ({ ...citationOf(m), chunkIndex: m.metadata.chunkIndex, score })), spentMn, embeddingCached };
+    }
+
+    // 6. Answer from the kept chunks, numbered; keep only citations of chunks actually sent.
+    const chunkTexts = kept.map((k) => k.m.metadata.text);
+    const prompt = buildPrompt(p.question, chunkTexts);
+    const a = await attempt("answer", cfg.models.llm, answerEstimateMn(pricing, cfg, p.question, chunkTexts), async () => {
+      const r = await models.complete({ jobId: rid, system: prompt.system, user: prompt.user, maxTokens: cfg.answerMaxTokens });
+      return { value: r.text, actualMn: toMilliNeurons(r.neurons) };
+    });
+    if (!a.ok) return a.result;
+    const cited = parseCitations(a.value, kept.length);
+    if (saysNotFound(a.value) || !cited.length) return { kind: "not_found", by: "model", spentMn, embeddingCached };
+    return { kind: "answer", answer: a.value.trim(), citations: cited.map((n) => citationOf(kept[n - 1]!.m)), spentMn, embeddingCached };
+  } finally {
+    await ledger.release({ id: rid });
+  }
 }
