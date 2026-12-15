@@ -14,7 +14,7 @@ import { assembleWords, chunkTranscript, type RetrievalChunk, type Word } from "
 import { nextUtcResetMs, type Clock } from "./clock";
 import { CHUNKER_VERSION, attemptIdFor, audioKeyFor, vectorIdFor } from "./ids";
 import { transition, type Job } from "./job-state";
-import { DEFAULT_PRICING, costMn, toMilliNeurons, type PricingTable } from "./pricing";
+import { DEFAULT_PRICING, costMn, toMilliNeurons, type PricingTable, tokenBound } from "./pricing";
 import {
   FatalError,
   ModelError,
@@ -195,13 +195,6 @@ async function charged<T>(
   }
 }
 
-const utf8 = new TextEncoder();
-/**
- * Upper bound on tokens for a text: its UTF-8 length plus room for a chat template or [CLS]/[SEP].
- * Byte-level BPE (Llama 3) and WordPiece (BGE) never produce more tokens than bytes, so a
- * presumed-spent attempt never under-counts, for any language. Not tied to the mock's tokenizer.
- */
-const tokenBound = (text: string, overhead: number) => utf8.encode(text).length + overhead;
 
 // ---------- the pipeline ----------
 

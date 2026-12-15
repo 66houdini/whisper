@@ -53,6 +53,14 @@ export function costMn(table: PricingTable, model: string, usage: Usage): MilliN
   throw new Error("usage kind mismatch");
 }
 
+const utf8 = new TextEncoder();
+/**
+ * Upper bound on tokens for a text: its UTF-8 length plus room for a chat template or [CLS]/[SEP].
+ * Byte-level BPE (Llama 3) and WordPiece (BGE) never produce more tokens than bytes, so a
+ * presumed-spent attempt never under-counts, for any language. Not tied to the mock's tokenizer.
+ */
+export const tokenBound = (text: string, overhead: number): number => utf8.encode(text).length + overhead;
+
 /** What a job's cleanup and embedding cost is assumed to be before the transcript exists. */
 export interface EstimateAssumptions {
   wordsPerMinute: number;
