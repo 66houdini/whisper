@@ -40,7 +40,7 @@ export class MockProvider implements ModelClient {
     private readonly loop: SimLoop,
     private readonly rng: Rng,
     private readonly faults: Faults,
-    private readonly opts: { capMn: number; pricing: PricingTable; models: IngestConfig["models"] },
+    private readonly opts: { capMn: number; pricing: PricingTable; models: IngestConfig["models"]; rerankModel?: string },
   ) {}
 
   /** Runs a call: latency, transient failure, the allocation check, billing, then maybe a lost response. */
@@ -93,6 +93,21 @@ export class MockProvider implements ModelClient {
       outputTokens,
       neurons: cost / 1000,
     }));
+  }
+
+  /** Word overlap as the score; billed by input bytes, as the real reranker reports no usage. */
+  async rerank(req: { query: string; texts: string[] }) {
+    const inputTokens = req.texts.reduce((n, t) => n + new TextEncoder().encode(req.query + t).length + 4, 0);
+    const cost = costMn(this.opts.pricing, this.opts.rerankModel ?? "@cf/baai/bge-reranker-base", { kind: "tokens", inputTokens, outputTokens: 0 });
+    const q = new Set(req.query.toLowerCase().split(/\W+/).filter(Boolean));
+    const score = (t: string) => {
+      if (!q.size) return 0;
+      const words = new Set(t.toLowerCase().split(/\W+/));
+      let hit = 0;
+      for (const w of q) if (words.has(w)) hit++;
+      return hit / q.size;
+    };
+    return this.bill(`ask:${req.query.slice(0, 16)}`, this.rng.int(100, 800), cost, () => ({ scores: req.texts.map(score), inputTokens: null }));
   }
 
   async embed(req: { jobId: string; texts: string[] }) {

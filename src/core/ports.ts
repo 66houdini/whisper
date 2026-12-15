@@ -36,6 +36,8 @@ export interface ModelClient {
   transcribe(req: { jobId: string; audioKey: string; audioSha256: string; chunk: AudioChunk; measuredSec: number }): Promise<{ words: Word[]; neurons: number }>;
   complete(req: { jobId: string; system: string; user: string; maxTokens: number }): Promise<{ text: string; inputTokens: number; outputTokens: number; neurons: number }>;
   embed(req: { jobId: string; texts: string[] }): Promise<{ vectors: number[][]; inputTokens: number }>;
+  /** Scores in [0, 1], index-aligned with texts. inputTokens is null when the provider reports none (M6). */
+  rerank(req: { query: string; texts: string[] }): Promise<{ scores: number[]; inputTokens: number | null }>;
 }
 
 export interface VectorRecord {
@@ -51,7 +53,22 @@ export interface ProcessedUpTo {
   atMs: number | null;
 }
 
+/** A search hit: higher score is more similar. */
+export interface VectorMatch {
+  id: string;
+  score: number;
+  metadata: VectorRecord["metadata"];
+}
+
+/** Question embeddings, keyed by cacheKeyFor (M6). */
+export interface EmbeddingCache {
+  get(key: string): Promise<number[] | null>;
+  put(key: string, vector: number[]): Promise<void>;
+}
+
 export interface VectorStore {
+  /** The key's vectors nearest to `vector`, best first, at most topK (M6). */
+  query(req: { vector: number[]; topK: number; apiKey: string }): Promise<VectorMatch[]>;
   /** The mutation id of the (last) write; null if the store reports none. */
   upsert(vectors: VectorRecord[]): Promise<{ mutationId: string | null }>;
   getByIds(ids: string[]): Promise<VectorRecord[]>;

@@ -199,3 +199,52 @@ describe("instanceStatuses (Workflows binding)", () => {
     expect(await instanceStatuses(binding, ["gone", "broken", "odd"])).toEqual(["unknown", "running", "running"]);
   });
 });
+
+describe("VectorizeStore.query (M6)", () => {
+  const meta = (key: string, i: number) => ({ jobId: `j-${key}`, apiKey: key, chunkIndex: i, startSec: i * 10, endSec: i * 10 + 10, text: `text ${i}` });
+  it("searches one key's vectors with all metadata, best first, as VectorMatch", async () => {
+    const index = fakeVectorize();
+    const store = new VectorizeStore(index);
+    await store.upsert([
+      { id: "a1", values: [1, 0, 0], metadata: meta("a", 1) },
+      { id: "a2", values: [0.6, 0.8, 0], metadata: meta("a", 2) },
+      { id: "b1", values: [1, 0, 0], metadata: meta("b", 1) },
+    ]);
+    const got = await store.query({ vector: [1, 0, 0], topK: 5, apiKey: "a" });
+    expect(got.map((m) => m.id)).toEqual(["a1", "a2"]);
+    expect(got[0]).toEqual({ id: "a1", score: 1, metadata: meta("a", 1) });
+    expect((index as unknown as { queries: { opts: unknown }[] }).queries[0]!.opts).toEqual({ topK: 5, filter: { apiKey: "a" }, returnMetadata: "all" });
+  });
+  it("drops a match whose metadata is missing or malformed, or belongs to another key", async () => {
+    const index = fakeVectorize();
+    index.query = async () => ({
+      count: 4,
+      matches: [
+        { id: "ok", score: 0.9, metadata: meta("a", 1) },
+        { id: "none", score: 0.8 },
+        { id: "bad", score: 0.7, metadata: { ...meta("a", 2), startSec: "x" } },
+        { id: "other", score: 0.6, metadata: meta("b", 3) },
+      ],
+    });
+    const got = await new VectorizeStore(index).query({ vector: [1], topK: 5, apiKey: "a" });
+    expect(got.map((m) => m.id)).toEqual(["ok"]);
+  });
+});
+
+describe("WorkersAiModelClient.rerank (M6)", () => {
+  it("returns sigmoid scores in input order, whatever order the response uses; no usage means null tokens", async () => {
+    const { ai, client } = await clientWith(() => ({ response: [{ id: 2, score: 0 }, { id: 0, score: 2 }, { id: 1, score: -2 }] }));
+    const r = await client.rerank({ query: "q", texts: ["x", "y", "z"] });
+    expect(r.inputTokens).toBeNull();
+    expect(r.scores.map((s) => Number(s.toFixed(4)))).toEqual([0.8808, 0.1192, 0.5]);
+    expect(ai.calls[0]).toEqual({ model: "@cf/baai/bge-reranker-base", input: { query: "q", contexts: [{ text: "x" }, { text: "y" }, { text: "z" }], top_k: 3 } });
+  });
+  it("reports usage when present; a response missing an index is a transient error with billing unknown", async () => {
+    const a = await clientWith(() => ({ response: [{ id: 0, score: 1 }], usage: { prompt_tokens: 12 } }));
+    expect((await a.client.rerank({ query: "q", texts: ["x"] })).inputTokens).toBe(12);
+    const b = await clientWith(() => ({ response: [{ id: 0, score: 1 }] }));
+    await expect(b.client.rerank({ query: "q", texts: ["x", "y"] })).rejects.toMatchObject({ kind: "transient", billed: "unknown" });
+    const c = await clientWith(() => new Error("AiError: 5006: bad input"));
+    await expect(c.client.rerank({ query: "q", texts: ["x"] })).rejects.toBeInstanceOf(ModelError);
+  });
+});

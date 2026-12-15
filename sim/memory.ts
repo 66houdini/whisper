@@ -1,7 +1,7 @@
 /** In-memory port implementations, shared by core tests and the simulator. */
 import type { Clock } from "../src/core/clock";
 import type { Job, JobState } from "../src/core/job-state";
-import type { JobStore, ObjectStore, VectorRecord, VectorStore, ProcessedUpTo } from "../src/core/ports";
+import type { JobStore, ObjectStore, VectorMatch, VectorRecord, VectorStore, ProcessedUpTo } from "../src/core/ports";
 
 export class MemoryJobStore implements JobStore {
   private readonly jobs = new Map<string, Job>();
@@ -129,6 +129,25 @@ export class MemoryVectorStore implements VectorStore {
     // A backward read reports the mutation before the latest processed one.
     if (i > 0 && (this.opts.regressMs?.() ?? 0) > 0) i--;
     return i < 0 ? { mutationId: null, atMs: null } : { mutationId: this.mutations[i]!.id, atMs: this.mutations[i]!.processedAtMs };
+  }
+
+  /** Brute-force cosine search over the key's vectors readable now (M6). */
+  async query(req: { vector: number[]; topK: number; apiKey: string }): Promise<VectorMatch[]> {
+    const now = this.clock.nowMs();
+    const cos = (a: number[], b: number[]) => {
+      let d = 0, x = 0, y = 0;
+      for (let i = 0; i < Math.max(a.length, b.length); i++) {
+        const p = a[i] ?? 0, q = b[i] ?? 0;
+        d += p * q; x += p * p; y += q * q;
+      }
+      return x && y ? d / Math.sqrt(x * y) : 0;
+    };
+    const out: VectorMatch[] = [];
+    for (const r of this.records.values()) {
+      if (r.visibleAtMs > now || r.record.metadata.apiKey !== req.apiKey) continue;
+      out.push({ id: r.record.id, score: cos(req.vector, r.record.values), metadata: structuredClone(r.record.metadata) });
+    }
+    return out.sort((a, b) => b.score - a.score || (a.id < b.id ? -1 : 1)).slice(0, req.topK);
   }
 
   /** Readable on the index itself, ignoring backward reads: for invariants. */

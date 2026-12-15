@@ -40,6 +40,8 @@ const SRC = {
   whisperTurbo: `${DOCS}/workers-ai/models/whisper-large-v3-turbo/`,
   bgeBase: `${DOCS}/workers-ai/models/bge-base-en-v1.5/`,
   reranker: `${DOCS}/workers-ai/models/bge-reranker-base/`,
+  vectorizeClient: `${DOCS}/vectorize/reference/client-api/`,
+  vectorizeFilter: `${DOCS}/vectorize/reference/metadata-filtering/`,
   webCrypto: `${DOCS}/workers/runtime-apis/web-crypto/`,
   d1Limits: `${DOCS}/d1/platform/limits/`,
   d1Pricing: `${DOCS}/d1/platform/pricing/`,
@@ -150,6 +152,10 @@ export const LIMITS: Readonly<Record<string, Fact<number | string | boolean>>> =
   "embed.maxInputTokens": ok(512, "tokens", SRC.bgeBase),
   "embed.inputFormat": ok("{ text: string | string[] }", "request shape", SRC.bgeBase, "Default pooling is mean; cls is not compatible with mean."),
   "rerank.inputFormat": ok("{ query, contexts: [{ text }], top_k? }", "request shape", SRC.reranker),
+  "rerank.responseShape": okOn("2026-12-15", "{ response: [{ id, score }] }", "response shape", SRC.reranker, "id is the index into contexts. Ordering by score is implied by top_k ('starting with the best score'), not stated. Scores are raw; the page says they can be mapped to [0, 1] by sigmoid, which the adapter does."),
+  "rerank.reportsUsage": okOn("2026-12-15", "not in the output schema", "usage field", SRC.reranker, "No usage or prompt_tokens in schema-output.json, so a rerank is charged at its byte-bound estimate. To be measured in the M6 integration run."),
+  "vectorize.queryShape": okOn("2026-12-15", "query(vector, { topK, returnValues, returnMetadata: 'none'|'indexed'|'all', filter }) -> { count, matches: [{ id, score, values?, metadata? }] }", "binding call", SRC.vectorizeClient, "topK default 5, max 100, max 50 with returnValues or returnMetadata 'all'. 'indexed' may truncate long text, so /ask uses 'all'. The response shape and best-first order are from the filtering page's examples; the cosine score's range is not stated."),
+  "vectorize.filterEq": okOn("2026-12-15", "{ field: value } or { field: { $eq: value } }", "filter syntax", SRC.vectorizeFilter, "Needs a metadata index on the field; vectors upserted before the index exists are not in it. String indexes keep the first 64 bytes of each value. Up to 10 metadata indexes per index."),
 
   // Workflows (Free)
   "workflows.stepsPerInstance": ok(

@@ -32,6 +32,11 @@ export interface VectorizeLike {
   upsert(vectors: { id: string; values: number[]; metadata?: Record<string, unknown> }[]): Promise<{ mutationId: string }>;
   getByIds(ids: string[]): Promise<{ id: string; values: number[] | Float32Array | Float64Array; metadata?: Record<string, unknown> }[]>;
   deleteByIds(ids: string[]): Promise<unknown>;
+  /** Vectorize V2 query (docs read 2026-12-15): topK at most 50 with returnMetadata "all". */
+  query(
+    vector: number[],
+    opts: { topK?: number; filter?: Record<string, unknown>; returnMetadata?: "none" | "indexed" | "all"; returnValues?: boolean },
+  ): Promise<{ count?: number; matches: { id: string; score: number; metadata?: Record<string, unknown> }[] }>;
   /** processedUpTo* are strings (a UUID, an ISO time) as measured in M5; numbers in some type versions. */
   describe(): Promise<{ vectorCount: number; processedUpToMutation?: string | number; processedUpToDatetime?: string | number }>;
 }

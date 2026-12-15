@@ -98,9 +98,10 @@ export async function sha256HexOf(bytes: Uint8Array): Promise<string> {
   return createHash("sha256").update(bytes).digest("hex");
 }
 
-export function fakeVectorize(): VectorizeLike & { calls: { op: string; n: number }[]; store: Map<string, { id: string; values: number[]; metadata?: Record<string, unknown> }> } {
+export function fakeVectorize(): VectorizeLike & { queries: { vector: number[]; opts: unknown }[]; calls: { op: string; n: number }[]; store: Map<string, { id: string; values: number[]; metadata?: Record<string, unknown> }> } {
   const store = new Map<string, { id: string; values: number[]; metadata?: Record<string, unknown> }>();
   const calls: { op: string; n: number }[] = [];
+  const queries: { vector: number[]; opts: unknown }[] = [];
   return {
     calls,
     store,
@@ -122,6 +123,23 @@ export function fakeVectorize(): VectorizeLike & { calls: { op: string; n: numbe
       return { mutationId: "d" };
     },
     describe: async () => ({ vectorCount: store.size }),
+    queries,
+    query: async (vector, opts) => {
+      calls.push({ op: "query", n: opts.topK ?? 5 });
+      queries.push({ vector, opts });
+      const cos = (a: number[], b: number[]) => {
+        let d = 0, x = 0, y = 0;
+        for (let i = 0; i < a.length; i++) { d += a[i]! * (b[i] ?? 0); x += a[i]! ** 2; y += (b[i] ?? 0) ** 2; }
+        return x && y ? d / Math.sqrt(x * y) : 0;
+      };
+      const want = opts.filter ?? {};
+      const matches = [...store.values()]
+        .filter((v) => Object.entries(want).every(([k, val]) => (v.metadata ?? {})[k] === val))
+        .map((v) => (opts.returnMetadata === "all" && v.metadata ? { id: v.id, score: cos(vector, v.values), metadata: structuredClone(v.metadata) } : { id: v.id, score: cos(vector, v.values) }))
+        .sort((a, b) => b.score - a.score)
+        .slice(0, opts.topK ?? 5);
+      return { count: matches.length, matches };
+    },
   };
 }
 

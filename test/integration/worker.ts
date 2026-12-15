@@ -103,7 +103,15 @@ class GuardedModels implements ModelClient {
     this.run.reportedN += costMn(config.pricing, config.models.embed, { kind: "tokens", inputTokens: r.inputTokens, outputTokens: 0 }) / 1000;
     return r;
   }
+  async rerank(req: Parameters<ModelClient["rerank"]>[0]) {
+    const bound = req.texts.reduce((n, t) => n + new TextEncoder().encode(req.query + t).length + 4, 0);
+    this.admit(costMn(config.pricing, RERANK_MODEL, { kind: "tokens", inputTokens: bound, outputTokens: 0 }));
+    const r = await this.inner.rerank(req);
+    this.run.reportedN += costMn(config.pricing, RERANK_MODEL, { kind: "tokens", inputTokens: r.inputTokens ?? bound, outputTokens: 0 }) / 1000;
+    return r;
+  }
 }
+const RERANK_MODEL = "@cf/baai/bge-reranker-base";
 
 function services(env: Env, run: Run) {
   const ai = counted(env.AI);

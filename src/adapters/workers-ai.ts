@@ -68,6 +68,7 @@ export class WorkersAiModelClient implements ModelClient {
     private readonly audio: R2Like,
     private readonly models: IngestConfig["models"],
     private readonly pricing: PricingTable,
+    private readonly rerankModel = "@cf/baai/bge-reranker-base",
   ) {}
 
   private async call(model: string, input: unknown): Promise<unknown> {
@@ -123,5 +124,24 @@ export class WorkersAiModelClient implements ModelClient {
     const usage = isObj(raw["usage"]) ? raw["usage"] : {};
     const inputTokens = num(usage["prompt_tokens"]) ?? req.texts.reduce((n, t) => n + bytes(t) + 2, 0);
     return { vectors, inputTokens };
+  }
+
+  /**
+   * bge-reranker-base (docs read 2026-12-15): response [{ id, score }], id indexing contexts; raw
+   * scores, mapped to [0, 1] by sigmoid as the model page suggests. The output schema has no usage.
+   */
+  async rerank(req: { query: string; texts: string[] }): Promise<{ scores: number[]; inputTokens: number | null }> {
+    const raw = await this.call(this.rerankModel, { query: req.query, contexts: req.texts.map((text) => ({ text })), top_k: req.texts.length });
+    if (!isObj(raw) || !Array.isArray(raw["response"])) throw unreadable("rerank");
+    const scores: (number | undefined)[] = new Array(req.texts.length).fill(undefined);
+    for (const r of raw["response"] as unknown[]) {
+      const id = isObj(r) ? num(r["id"]) : undefined;
+      const score = isObj(r) ? num(r["score"]) : undefined;
+      if (id === undefined || score === undefined || !Number.isInteger(id) || id < 0 || id >= req.texts.length) throw unreadable("rerank");
+      scores[id] = 1 / (1 + Math.exp(-score));
+    }
+    if (scores.some((s) => s === undefined)) throw unreadable("rerank");
+    const usage = isObj(raw["usage"]) ? raw["usage"] : {};
+    return { scores: scores as number[], inputTokens: num(usage["prompt_tokens"]) ?? null };
   }
 }

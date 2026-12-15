@@ -6,7 +6,7 @@ import { FatalError, ModelError, StepFailedError, type ModelClient, type ModelEr
 /** The instance died (eviction). TestRunner never converts it; the test resumes with the same runner. */
 export class Crash extends Error {}
 
-type Call = "transcribe" | "complete" | "embed";
+type Call = "transcribe" | "complete" | "embed" | "rerank";
 
 /** Deterministic fake transcript: words every 0.5 s across the chunk, named by chunk and position. */
 export function fakeWords(chunk: AudioChunk): Word[] {
@@ -17,6 +17,16 @@ export function fakeWords(chunk: AudioChunk): Word[] {
     out.push({ word: abs % 23 === 22 ? `w${abs}.` : `w${abs}`, start: t, end: t + 0.4 });
   }
   return out;
+}
+
+/** Share of the query's words found in the text, in [0, 1]: a deterministic stand-in for a reranker. */
+export function overlapScore(query: string, text: string): number {
+  const q = new Set(query.toLowerCase().split(/\W+/).filter(Boolean));
+  if (!q.size) return 0;
+  const t = new Set(text.toLowerCase().split(/\W+/));
+  let hit = 0;
+  for (const w of q) if (t.has(w)) hit++;
+  return hit / q.size;
 }
 
 export class ScriptedModels implements ModelClient {
@@ -51,6 +61,14 @@ export class ScriptedModels implements ModelClient {
     const inputTokens = Math.ceil((req.system.length + req.user.length) / 4);
     const outputTokens = Math.min(req.maxTokens, 40);
     return { text: this.cleanText, inputTokens, outputTokens, neurons: (inputTokens * 4119 + outputTokens * 34_868) / 1e6 };
+  }
+
+  /** Rerank scores: overrides by text, else word overlap with the query. */
+  rerankScores = new Map<string, number>();
+  async rerank(req: { query: string; texts: string[] }) {
+    this.calls.push({ kind: "rerank", jobId: "", detail: `${req.texts.length}` });
+    this.maybeFail("rerank", "");
+    return { scores: req.texts.map((t) => this.rerankScores.get(t) ?? overlapScore(req.query, t)), inputTokens: null };
   }
 
   async embed(req: { jobId: string; texts: string[] }) {

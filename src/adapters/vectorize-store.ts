@@ -2,7 +2,7 @@
  * VectorStore over Vectorize. Writes are asynchronous in Vectorize: an upsert returns a mutation id
  * and becomes readable later, which is why core verifies by reading back (the verify step).
  */
-import type { ProcessedUpTo, VectorRecord, VectorStore } from "../core/ports";
+import type { ProcessedUpTo, VectorMatch, VectorRecord, VectorStore } from "../core/ports";
 import type { VectorizeLike } from "./bindings";
 
 /** Documented limit for one binding upsert call. */
@@ -26,6 +26,15 @@ function truncateUtf8(text: string, maxBytes: number): string {
     out += ch;
   }
   return out;
+}
+
+/** The metadata ingest writes, or null if any field is missing or of the wrong type. */
+function readMetadata(m: Record<string, unknown> | undefined): VectorRecord["metadata"] | null {
+  if (!m) return null;
+  const { jobId, apiKey, chunkIndex, startSec, endSec, text } = m;
+  if (typeof jobId !== "string" || typeof apiKey !== "string" || typeof text !== "string") return null;
+  if (![chunkIndex, startSec, endSec].every((n) => typeof n === "number" && Number.isFinite(n))) return null;
+  return { jobId, apiKey, chunkIndex: chunkIndex as number, startSec: startSec as number, endSec: endSec as number, text };
 }
 
 export class VectorizeStore implements VectorStore {
@@ -52,6 +61,21 @@ export class VectorizeStore implements VectorStore {
       mutationId = r?.mutationId ? String(r.mutationId) : null;
     }
     return { mutationId };
+  }
+
+  /**
+   * returnMetadata "all": "indexed" may truncate the chunk text a citation needs. The filter needs the
+   * apiKey metadata index (created M5). A match of another key is dropped even if the filter let it by.
+   */
+  async query(req: { vector: number[]; topK: number; apiKey: string }): Promise<VectorMatch[]> {
+    const r = await this.index.query(req.vector, { topK: req.topK, filter: { apiKey: req.apiKey }, returnMetadata: "all" });
+    const out: VectorMatch[] = [];
+    for (const m of r?.matches ?? []) {
+      const metadata = readMetadata(m.metadata);
+      if (!metadata || metadata.apiKey !== req.apiKey || typeof m.score !== "number") continue;
+      out.push({ id: m.id, score: m.score, metadata });
+    }
+    return out.sort((a, b) => b.score - a.score);
   }
 
   async processedUpTo(): Promise<ProcessedUpTo> {

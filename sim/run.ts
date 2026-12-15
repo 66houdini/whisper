@@ -212,6 +212,7 @@ export async function runSim(o: RunOptions): Promise<{ metrics: Metrics; violati
     },
     // verify-lies also claims every write processed, so the planted bug is not hidden by the mutation check.
     processedUpTo: async () => (o.plantBug === "verify-lies" ? { mutationId: null, atMs: Number.MAX_SAFE_INTEGER } : vectorsInner.processedUpTo()),
+    query: (req) => vectorsInner.query(req),
   };
   const checkReady = async (j: Job) => {
     const prev = await jobsInner.get(j.id);
@@ -260,6 +261,7 @@ export async function runSim(o: RunOptions): Promise<{ metrics: Metrics; violati
   const pinned: ModelClient = {
     complete: (req) => provider.complete(req),
     embed: (req) => provider.embed(req),
+    rerank: (req) => provider.rerank(req),
     transcribe: async (req) => {
       const swapped = o.plantBug === "audio-swapped" && req.chunk.index === 0;
       const r = await provider.transcribe(swapped ? { ...req, measuredSec: req.measuredSec * 3 } : req);
@@ -270,7 +272,7 @@ export async function runSim(o: RunOptions): Promise<{ metrics: Metrics; violati
   };
   const models = metered(pinned, meter, (m) => (m === "transcribe" ? 2 : 1)); // a transcription reads R2, then calls AI
   const vectorsMetered = metered(vectors, meter, (m, a) => {
-    if (m === "processedUpTo") return 1; // one describe() call
+    if (m === "processedUpTo" || m === "query") return 1; // one describe() or query() call
     const n = (a[0] as unknown[]).length;
     if (m === "upsert") return Math.max(1, Math.ceil(n / UPSERT_BATCH));
     return unbatched ? n : Math.max(1, Math.ceil(n / GETBYIDS_BATCH));
