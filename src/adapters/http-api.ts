@@ -232,7 +232,12 @@ export async function handleApi(req: Request, deps: ApiDeps): Promise<Response> 
     if (!parsed.ok) return error(400, parsed.error);
     // The platform's ray id names the request in the ledger; colons would break the reservation id.
     const requestId = (req.headers.get("cf-ray") ?? crypto.randomUUID()).replace(/[^A-Za-z0-9-]/g, "").slice(0, 64) || crypto.randomUUID();
-    const r = await deps.ask(tenant, requestId, parsed.value);
+    let r: AskResult;
+    try {
+      r = await deps.ask(tenant, requestId, parsed.value);
+    } catch {
+      return Response.json({ error: "ledger unavailable" }, { status: 503, headers: { "retry-after": "30" } });
+    }
     return askResponse(r, (deps.nowMs ?? Date.now)());
   }
 

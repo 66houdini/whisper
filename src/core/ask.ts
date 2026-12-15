@@ -12,6 +12,10 @@ import { costMn, toMilliNeurons, tokenBound, type PricingTable } from "./pricing
 export interface AskConfig {
   /** Candidates searched when reranking; without rerank, topK are searched. */
   candidatesWithRerank: number;
+  /** Matches asked of the vector store before chunks of other keys and unready jobs are dropped (Vectorize's maximum with metadata). */
+  searchTopK: number;
+  /** Cached question embeddings older than this are pruned by the sweep. */
+  cacheTtlMs: number;
   defaultTopK: number;
   maxTopK: number;
   maxQuestionChars: number;
@@ -28,6 +32,8 @@ export interface AskConfig {
 
 export const DEFAULT_ASK_CONFIG: AskConfig = {
   candidatesWithRerank: 20,
+  searchTopK: 50,
+  cacheTtlMs: 2 * 86_400_000,
   defaultTopK: 5,
   maxTopK: 10,
   maxQuestionChars: 1000,
@@ -202,8 +208,21 @@ export async function runAsk(req: { apiKey: string; requestId: string; params: A
   const refused = (reason: Refusal): AskResult => (BUDGET_REFUSALS.includes(reason) ? budget(reason) : failed("ledger", `ledger refused: ${reason}`));
 
   const embedHold = embedHoldMn(pricing, cfg, p.question);
-  const reserved = await ledger.reserve({ id: rid, pool: "query", apiKey: req.apiKey, amountMn: embedHold });
+  let reserved: Awaited<ReturnType<Ledger["reserve"]>>;
+  try {
+    reserved = await ledger.reserve({ id: rid, pool: "query", apiKey: req.apiKey, amountMn: embedHold });
+  } catch (e) {
+    return failed("ledger", message(e)); // a hold that was written anyway is the sweep's to release
+  }
   if (!reserved.ok) return refused(reserved.reason);
+  /** A commit that throws leaves its attempt open; the ledger presumes it spent at its estimate when it expires. */
+  const commit = async (attemptId: string, actualMn: number) => {
+    try {
+      await ledger.commitAttempt({ attemptId, actualMn });
+    } catch {
+      // the spend already happened; the caller still gets what it paid for
+    }
+  };
 
   /** One billed model call as a ledger attempt, committed with its cost or, if it may have run, its estimate. */
   const attempt = async <T>(step: "embed" | "rerank" | "answer", model: string, estimateMn: number, call: () => Promise<{ value: T; actualMn: number }>): Promise<Step<T>> => {
@@ -215,13 +234,13 @@ export async function runAsk(req: { apiKey: string; requestId: string; params: A
       out = await call();
     } catch (e) {
       const charge = e instanceof ModelError && e.billed === "no" ? 0 : estimateMn;
-      await ledger.commitAttempt({ attemptId, actualMn: charge });
+      await commit(attemptId, charge);
       spentMn += charge;
       // The provider's own daily allocation ran out: the caller should come back after the reset.
       if (e instanceof ModelError && e.kind === "budget_exhausted") return { ok: false, result: budget("insufficient_pool") };
       return { ok: false, result: failed(step, message(e)) };
     }
-    await ledger.commitAttempt({ attemptId, actualMn: out.actualMn });
+    await commit(attemptId, out.actualMn);
     spentMn += out.actualMn;
     return { ok: true, value: out.value };
   };
@@ -255,11 +274,13 @@ export async function runAsk(req: { apiKey: string; requestId: string; params: A
     // 2. Search the key's vectors; keep only its own chunks of ready jobs.
     let matches: VectorMatch[];
     try {
-      const found = await vectors.query({ vector, topK: p.rerank ? Math.max(cfg.candidatesWithRerank, p.topK) : p.topK, apiKey: req.apiKey });
+      // Ask for the store's maximum, then drop what is not the key's ready audio, then cut to the
+      // candidates: unready or failed jobs' vectors stay in the index and must not crowd out ready ones.
+      const found = await vectors.query({ vector, topK: cfg.searchTopK, apiKey: req.apiKey });
       const own = found.filter((m) => m.metadata.apiKey === req.apiKey);
       const jobIds = [...new Set(own.map((m) => m.metadata.jobId))];
       const ready = new Set((jobIds.length ? await jobs.getMany(jobIds) : []).filter((j) => j.state === "ready" && j.apiKey === req.apiKey).map((j) => j.id));
-      matches = own.filter((m) => ready.has(m.metadata.jobId));
+      matches = own.filter((m) => ready.has(m.metadata.jobId)).slice(0, p.rerank ? Math.max(cfg.candidatesWithRerank, p.topK) : p.topK);
     } catch (e) {
       return failed("search", message(e));
     }
@@ -308,7 +329,14 @@ export async function runAsk(req: { apiKey: string; requestId: string; params: A
     const cited = parseCitations(a.value, kept.length);
     if (saysNotFound(a.value) || !cited.length) return { kind: "not_found", by: "model", spentMn, embeddingCached };
     return { kind: "answer", answer: a.value.trim(), citations: cited.map((n) => citationOf(kept[n - 1]!.m)), spentMn, embeddingCached };
+  } catch (e) {
+    // Only ledger calls can throw this far (model, cache and search errors are handled where they happen).
+    return failed("ledger", message(e));
   } finally {
-    await ledger.release({ id: rid });
+    try {
+      await ledger.release({ id: rid });
+    } catch {
+      // the sweep releases a question's hold once it is stale
+    }
   }
 }

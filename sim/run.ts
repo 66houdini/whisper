@@ -423,13 +423,14 @@ export async function runSim(o: RunOptions): Promise<{ metrics: Metrics; violati
   const abandonRng = rng.fork("abandon");
   const keysInUse = [...new Set(uploads.map((u) => u.apiKey))].sort();
   /** The question's ledger: dies for good at its abandonAt-th call, and with the planted bug never releases. */
-  const askLedger = (abandonAt: number | null, held: { id: string | null }): Ledger => {
+  const askLedger = (abandonAt: number | null, held: { id: string | null; dead: boolean }): Ledger => {
     let calls = 0;
     let dead = false;
     const gate = (where: string) => {
       calls++;
       if (dead || calls === abandonAt) {
         dead = true;
+        held.dead = true;
         throw new SimulatedCrash(`question ${where}`);
       }
     };
@@ -469,7 +470,7 @@ export async function runSim(o: RunOptions): Promise<{ metrics: Metrics; violati
       loop.at(q.atMs, `ask ${q.apiKey}`, () => meter.run("ask", async () => {
         questions.asked++;
         const abandonAt = faults.roll("askAbandoned") ? abandonRng.int(1, 6) : null; // dies at one of its first six ledger calls
-        const held = { id: null as string | null };
+        const held = { id: null as string | null, dead: false };
         const deps: AskDeps = { ledger: askLedger(abandonAt, held), models, vectors: vectorsMetered, jobs: jobsMetered, cache, clock: loop, pricing: config.pricing, config: DEFAULT_ASK_CONFIG };
         // The planted mix-up hands runAsk the next key's name; the invariants still judge by the real asker.
         const asKey = o.plantBug === "ask-ignores-key" ? keysInUse[(keysInUse.indexOf(q.apiKey) + 1) % keysInUse.length]! : q.apiKey;
@@ -479,6 +480,10 @@ export async function runSim(o: RunOptions): Promise<{ metrics: Metrics; violati
         } catch (e) {
           if (!(e instanceof SimulatedCrash)) throw e;
           questions.abandoned++; // the request died; its hold is the sweep's to release
+          return;
+        }
+        if (held.dead) {
+          questions.abandoned++; // runAsk returned a ledger failure, but the request was gone: the sweep releases its hold
           return;
         }
         questions[r.kind]++;

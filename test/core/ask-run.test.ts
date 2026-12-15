@@ -265,4 +265,43 @@ describe("runAsk (M6)", () => {
   });
 });
 
+describe("runAsk review fixes (M6 final review)", () => {
+  it("runAsk: the search looks past chunks of jobs that are not ready, so they cannot crowd out ready audio", async () => {
+    const w = askWorld();
+    const q = "What kinds of spies are there?";
+    // Six chunks of a still-ingesting job sit exactly on the question's embedding and outrank everything.
+    await w.addJob("k1", "busy", Array.from({ length: 6 }, (_, i) => `${"x".repeat(q.length - 1)}${i}`), "running");
+    await w.addJob("k1", "j1", SPIES);
+    const r = await w.ask({ question: q, mode: "retrieve", rerank: false, topK: 2, minScore: 0 });
+    expect(r.kind).toBe("retrieved");
+    if (r.kind === "retrieved") expect(r.chunks.map((c) => c.jobId)).toEqual(["j1", "j1"]);
+  });
+
+  it("runAsk: a ledger call that throws is a ledger failure, never an exception; a paid answer survives a failed commit or release", async () => {
+    const boom = () => Promise.reject(new Error("Durable Object reset"));
+    const a = askWorld();
+    await a.addJob("k1", "j1", SPIES);
+    a.deps.ledger = Object.assign(Object.create(a.ledger), { reserve: boom });
+    expect(await a.ask()).toMatchObject({ kind: "failed", step: "ledger", spentMn: 0 });
+
+    for (const method of ["release", "commitAttempt"] as const) {
+      const w = askWorld();
+      await w.addJob("k1", "j1", SPIES);
+      const real = w.ledger;
+      w.deps.ledger = Object.assign(Object.create(real), {
+        [method]: (x: never) => (method === "commitAttempt" && !String((x as { attemptId: string }).attemptId).endsWith(":answer") ? real.commitAttempt(x) : boom()),
+      });
+      const r = await w.ask();
+      expect(r.kind, method).toBe("answer");
+    }
+
+    const g = askWorld();
+    await g.addJob("k1", "j1", SPIES);
+    g.deps.ledger = Object.assign(Object.create(g.ledger), { extend: boom });
+    const r = await g.ask();
+    expect(r).toMatchObject({ kind: "failed", step: "ledger" });
+    expect(await g.open()).toEqual([]); // the release still ran
+  });
+});
+
 void ModelError;

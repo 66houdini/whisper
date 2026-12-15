@@ -49,6 +49,8 @@ const clock = { nowMs: () => Date.now() };
 
 /** createBatch's per-instance error code for an id that already exists (limits.ts workflows.createDuplicate). */
 const DUPLICATE_INSTANCE = 10405;
+/** Rows of the question-embedding cache deleted per 15-minute sweep: up to 48,000 a day. */
+const CACHE_PRUNE_PER_SWEEP = 500;
 /** Must match the crons in wrangler.jsonc. */
 const RESET_CRON = "0 0 * * *";
 const SWEEP_CRON = "*/15 * * * *";
@@ -316,6 +318,12 @@ export default {
     } else if (event.cron === SWEEP_CRON) {
       await ledger.expireAttempts();
       await onSweep(admission);
+      // Old question embeddings go, a bounded batch per sweep (M6 review): the cache shares D1 with the jobs.
+      try {
+        await new D1EmbeddingCache(env.JOBS, clock).prune(clock.nowMs() - DEFAULT_ASK_CONFIG.cacheTtlMs, CACHE_PRUNE_PER_SWEEP);
+      } catch (e) {
+        console.error(JSON.stringify({ event: "cache_prune_failed", message: e instanceof Error ? e.message : String(e) }));
+      }
     } else {
       throw new Error(`unknown cron "${event.cron}": update RESET_CRON/SWEEP_CRON to match wrangler.jsonc`);
     }

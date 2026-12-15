@@ -299,3 +299,14 @@ describe("POST /v1/ask (M6)", () => {
     expect(asked[1]!.requestId).toBe("abc");
   });
 });
+
+describe("POST /v1/ask when the question path throws (M6 final review)", () => {
+  it("is a 503 in JSON with a short Retry-After, never a raw error", async () => {
+    const { call, deps } = api();
+    deps.ask = async () => Promise.reject(new Error("Durable Object is overloaded"));
+    const res = await call("POST", "/v1/ask", { question: "q" });
+    expect(res.status).toBe(503);
+    expect(res.headers.get("retry-after")).toBe("30");
+    expect(await res.json()).toEqual({ error: "ledger unavailable" });
+  });
+});
