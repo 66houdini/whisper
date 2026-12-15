@@ -5,6 +5,7 @@
  *   pnpm cli status <jobId> [--watch]
  *   pnpm cli retry <jobId>
  *   pnpm cli budget
+ *   pnpm cli ask "<question>" [--retrieve] [--top-k N] [--no-rerank]   (M6)
  *
  * The API address and key come from WHISPER_URL and WHISPER_KEY, or from a git-ignored
  * .whisper.json { "url": "...", "token": "..." } in the project folder.
@@ -91,6 +92,46 @@ export async function ingestFile(
   return (await expectOk(res, "starting ingestion")) as { jobId: string; existing: boolean; estimateNeurons: number };
 }
 
+export type AskBody = { question: string; mode?: "retrieve"; topK?: number; rerank?: false };
+
+/** The ask command's arguments as the request body. */
+export function parseAskArgs(args: string[]): { ok: true; body: AskBody } | { ok: false; error: string } {
+  const body: AskBody = { question: "" };
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i]!;
+    if (a === "--retrieve") body.mode = "retrieve";
+    else if (a === "--no-rerank") body.rerank = false;
+    else if (a === "--top-k") {
+      const n = Number(args[++i]);
+      if (!Number.isInteger(n) || n < 1) return { ok: false, error: "--top-k takes a whole number" };
+      body.topK = n;
+    } else if (!body.question) body.question = a;
+    else return { ok: false, error: `unexpected argument: ${a}` };
+  }
+  return body.question.trim() ? { ok: true, body } : { ok: false, error: "a question is required" };
+}
+
+const clock = (sec: number) => {
+  const s = Math.floor(sec);
+  return `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
+};
+type Cited = { jobId: string; startSec: number; endSec: number; text: string };
+const where = (c: Cited) => `${c.jobId.slice(0, 8)} ${clock(c.startSec)}–${clock(c.endSec)}  "${c.text.slice(0, 80)}"`;
+
+/** Asks one question; the lines to print and the exit code (2 when the budget is exhausted). */
+export async function askCommand(api: ApiTarget, body: AskBody, fetchImpl: typeof fetch = fetch): Promise<{ lines: string[]; exitCode: number }> {
+  const res = await fetchImpl(`${api.url}/v1/ask`, { method: "POST", headers: { authorization: `Bearer ${api.token}`, "content-type": "application/json" }, body: JSON.stringify(body) });
+  if (res.status === 429) {
+    const b = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    return { exitCode: 2, lines: [`budget exhausted (${String(b["reason"])}), resets at ${String(b["resetsAt"])}`] };
+  }
+  const b = (await expectOk(res, "POST /v1/ask")) as { answered?: boolean; answer?: string; citations?: Cited[]; chunks?: (Cited & { score: number })[]; spentN: number; cached?: { embedding?: boolean } };
+  const spent = `spent ${b.spentN.toFixed(2)} N${b.cached?.embedding ? " (embedding cached)" : ""}`;
+  if (b.chunks) return { exitCode: 0, lines: [...b.chunks.map((c) => `${c.score.toFixed(3)} ${where(c)}`), spent] };
+  if (!b.answered) return { exitCode: 0, lines: ["Not found in your audio.", spent] };
+  return { exitCode: 0, lines: [b.answer ?? "", "", ...(b.citations ?? []).map((c, i) => `[${i + 1}] ${where(c)}`), spent] };
+}
+
 function target(): ApiTarget {
   if (process.env["WHISPER_URL"] && process.env["WHISPER_KEY"]) return { url: process.env["WHISPER_URL"], token: process.env["WHISPER_KEY"] };
   if (existsSync(".whisper.json")) return JSON.parse(readFileSync(".whisper.json", "utf8")) as ApiTarget;
@@ -119,8 +160,14 @@ async function main(): Promise<void> {
     console.log(JSON.stringify(await get(api, `/v1/jobs/${arg}/retry`, "POST")));
   } else if (cmd === "budget") {
     console.log(JSON.stringify(await get(api, "/v1/budget"), null, 2));
+  } else if (cmd === "ask") {
+    const parsed = parseAskArgs(process.argv.slice(3));
+    if (!parsed.ok) throw new Error(parsed.error);
+    const r = await askCommand(api, parsed.body);
+    for (const l of r.lines) console.log(l);
+    process.exitCode = r.exitCode;
   } else {
-    console.log("usage: pnpm cli ingest <file> | status <jobId> [--watch] | retry <jobId> | budget");
+    console.log('usage: pnpm cli ingest <file> | status <jobId> [--watch] | retry <jobId> | budget | ask "<question>" [--retrieve] [--top-k N] [--no-rerank]');
     process.exitCode = 2;
   }
 }
