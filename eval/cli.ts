@@ -3,6 +3,7 @@ import { alignCorpus } from "./align";
 import { fetchCorpus } from "./fetch";
 import { ingestItem } from "./ingest";
 import { pullWords } from "./pull-words";
+import { fillQuestionSpans } from "./questions";
 
 const [cmd, ...args] = process.argv.slice(2);
 const commands: Record<string, () => Promise<void>> = {
@@ -10,6 +11,7 @@ const commands: Record<string, () => Promise<void>> = {
   ingest: () => (args[0] ? ingestItem(args[0]) : Promise.reject(new Error("usage: pnpm eval ingest <id>"))),
   "pull-words": () => pullWords(),
   align: () => alignCorpus(),
+  questions: () => fillQuestionSpans(),
 };
 const run = cmd ? commands[cmd] : undefined;
 if (!run) {
