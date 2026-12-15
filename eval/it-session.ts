@@ -48,7 +48,9 @@ export async function startItSession(realCapN: number, opts: { budgetN?: number;
   return {
     runId,
     async call<T>(path: string, body?: unknown): Promise<T> {
-      const r = await fetch(`${BASE}${path}`, { method: "POST", headers, body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(300_000) });
+      const init: RequestInit = { method: "POST", headers, signal: AbortSignal.timeout(300_000) };
+      if (body !== undefined) init.body = JSON.stringify(body);
+      const r = await fetch(`${BASE}${path}`, init);
       const out = (await r.json()) as T;
       if (!r.ok) throw new Error(`${path}: HTTP ${r.status} ${JSON.stringify(out)}`);
       return out;
