@@ -197,6 +197,9 @@ export const LIMITS: Readonly<Record<string, Fact<number | string | boolean>>> =
   "workflows.r2ReadsInOneStepObserved": okOn("2026-12-11", 120, "R2 reads in one step", SRC.workers, "Measured by the M4 probe: 120 R2 reads in one step completed. Consistent with 1,000 calls to Cloudflare services per invocation."),
   "r2.sha256MismatchRejected": okOn("2026-12-11", true, "boolean", SRC.r2Start, "Measured on M4 deploy: put with a wrong sha256 fails with error 10037; the API returns 400. Checks a chunk against the hash the client sends, not against the manifest's contentHash."),
   "workflows.ingestRunCpuMsObserved": okOn("2026-12-11", 97, "ms CPU for one whole ingest run (about 14 steps)", SRC.workflows, "Measured on M4 deploy via wrangler tail; per-step CPU is not reported, so the 10 ms per-step limit is not shown to hold for every step."),
+  "workers.uploadPutCpuMsObserved": okOn("2026-12-15", 6, "ms CPU for one 120 s chunk PUT (480,694 bytes: SHA-256, MP3 frame walk, R2 put)", SRC.workers, "Measured on the M5 deploy via wrangler tail, one request; 212 ms wall."),
+  "durableObjects.ledgerCallCpuMsObserved": okOn("2026-12-15", "not reported", "ms CPU per ledger call on the deployed Durable Object", SRC.doLimits, "wrangler tail reported cpuTime 0 for all 22 sampled Durable Object calls of the M5 deployed concurrency run; read as not reported. Local benchmark (Node): median 1.63 ms at 100 open records, 7.93 ms at 1,000, 42.88 ms at 5,000; the 10 ms limit is passed near 1,000 open records."),
+  "ledger.deployedConcurrencyRun": okOn("2026-12-15", "0 violations", "parallel jobs against the deployed ledger (300 jobs, 4 keys, 32 in flight, two phases)", SRC.doLimits, "pnpm concurrency:deployed: 1,035 and 972 requests, overrun 233.0 N and 206.6 N, storage alone rebuilt the same state; see docs/m5-measurements.md."),
 
   // Queues (Free)
   "queues.opsPerDay": ok(10_000, "operations/day", SRC.queuesPricing),

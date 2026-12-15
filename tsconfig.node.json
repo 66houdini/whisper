@@ -15,6 +15,7 @@
     "test",
     "sim",
     "config",
+    "scripts",
     "src/core",
     "src/adapters",
     "vitest.config.ts",

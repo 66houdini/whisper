@@ -13,6 +13,7 @@
     "test:integration": "vitest run -c vitest.integration.config.ts",
     "cli": "tsx cli/whisper.ts",
     "test:concurrency": "vitest run -c vitest.concurrency.config.ts",
+    "concurrency:deployed": "tsx scripts/concurrency-deployed.ts",
     "bench:ledger": "tsx scripts/ledger-bench.ts"
   },
   "devDependencies": {

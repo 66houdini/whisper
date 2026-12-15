@@ -20,3 +20,15 @@ for (const phase of ["overrun", "within-margin"] as const) {
     }
   });
 }
+
+it("the ledger's debug methods refuse a name that is not the object's own, or not a test name", async () => {
+  const at = `${BASE}/ledger/test-${runId}-guard`;
+  for (const other of ["global", `test-${runId}-other`, ""]) {
+    const r = (await (await fetch(`${at}/_resetAs?name=${encodeURIComponent(other)}`, { method: "POST" })).json()) as { refused: boolean };
+    expect(r.refused, other).toBe(true);
+  }
+  // Production names fail the pattern even when they are the object's own.
+  const g = (await (await fetch(`${BASE}/ledger/global/_resetAs?name=global`, { method: "POST" })).json()) as { refused: boolean };
+  expect(g.refused).toBe(true);
+  expect((await (await fetch(`${at}/_reset`, { method: "POST" })).json())).toEqual({ reset: true });
+});
