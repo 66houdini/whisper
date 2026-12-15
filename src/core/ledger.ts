@@ -15,6 +15,7 @@ import {
   reserve,
   rollover,
   type LedgerConfig,
+  reservedMn,
   type LedgerState,
   type Ok,
   type Pool,
@@ -146,9 +147,22 @@ export class LocalLedger implements Ledger {
   }
 
   /** Cheap synchronous views for the simulator's invariants (not part of the Ledger port). */
-  peek(): { day: string; committedMn: number; reservation: (id: string) => Readonly<LedgerState["reservations"][string]> | undefined } {
+  peek(): {
+    day: string;
+    committedMn: number;
+    overrunMn: number;
+    /** A pool's committed spend and the holds of its open reservations (M6). */
+    pool: (p: Pool) => { committedMn: number; heldMn: number };
+    reservation: (id: string) => Readonly<LedgerState["reservations"][string]> | undefined;
+  } {
     this.now();
     const s = this.state;
-    return { day: s.day, committedMn: s.committedMn.ingest + s.committedMn.query, reservation: (id) => s.reservations[id] };
+    return {
+      day: s.day,
+      committedMn: s.committedMn.ingest + s.committedMn.query,
+      overrunMn: s.overrunMn,
+      pool: (p) => ({ committedMn: s.committedMn[p], heldMn: reservedMn(s, p) }),
+      reservation: (id) => s.reservations[id],
+    };
   }
 }

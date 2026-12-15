@@ -6,6 +6,7 @@ import { instanceIdFor, onIngestRequest, onQueueMessage, onReset, onRetry, onSwe
 import { assembleWords, chunkTranscript, declaredAudio, type ChunkManifest, type RetrievalChunk } from "../src/core/chunking";
 import { DAY_MS, utcDay } from "../src/core/clock";
 import { CHUNKER_VERSION, vectorIdFor } from "../src/core/ids";
+import { DEFAULT_ASK_CONFIG, parseAskReservationId, runAsk, type AskDeps, type AskResult } from "../src/core/ask";
 import { DEFAULT_INGEST_CONFIG, reservationIdFor, runIngest, type IngestConfig, type IngestDeps } from "../src/core/ingest";
 import { transition, type Job } from "../src/core/job-state";
 import { LocalLedger } from "../src/core/ledger";
@@ -17,10 +18,10 @@ import { DEFAULT_SCHEDULER_CONFIG } from "../src/core/scheduler";
 import { LIMITS } from "../config/limits";
 import { DEFAULT_FAULTS, Faults, type FaultRates } from "./faults";
 import { SimLoop } from "./loop";
-import { MemoryJobStore, MemoryObjectStore, MemoryVectorStore } from "./memory";
+import { MemoryEmbeddingCache, MemoryJobStore, MemoryObjectStore, MemoryVectorStore } from "./memory";
 import { MockProvider, syntheticEmbedding, syntheticWords } from "./provider";
 import { QueueEmulator } from "./queue";
-import { generateWorkload } from "./workload";
+import { generateQuestions, generateWorkload } from "./workload";
 import { WorkflowEmulator } from "./workflows";
 import { CallMeter, GETBYIDS_BATCH, UPSERT_BATCH, metered } from "./calls";
 
@@ -29,7 +30,18 @@ export type Policy = "sjf-aging" | "fifo" | "naive";
 /** Deliberate bugs, for proving the simulator can catch them. Test-only. */
 // "ledger-bypassed": admission and ingest talk to a ledger that records nothing (a miswired binding).
 // "unbatched-calls": the store and ledger adapters do one call per item instead of batching (and lists ignore page limits).
-export type PlantedBug = "unstable-vector-ids" | "reused-attempt-ids" | "ledger-bypassed" | "verify-lies" | "unbatched-calls" | "audio-swapped" | "sweep-ignores-status";
+// "ask-skips-release": the question path never releases its hold.
+// "ask-ignores-key": the route passes another key's name to runAsk, so a key is answered from audio not its own.
+export type PlantedBug =
+  | "unstable-vector-ids"
+  | "reused-attempt-ids"
+  | "ledger-bypassed"
+  | "verify-lies"
+  | "unbatched-calls"
+  | "audio-swapped"
+  | "sweep-ignores-status"
+  | "ask-skips-release"
+  | "ask-ignores-key";
 
 export interface RunOptions {
   seed: number;
@@ -68,6 +80,10 @@ export interface Metrics {
   /** Most Cloudflare binding calls made by one invocation (the Free plan allows 50). */
   maxCallsPerInvocation: number;
   faultsFired: Record<string, number>;
+  /** Questions (M6): how many were asked, and how each ended. */
+  questions: { asked: number; answer: number; not_found: number; retrieved: number; budget: number; failed: number; embeddingCached: number; abandoned: number };
+  /** Most Neurons questions were billed in one UTC day (the query pool is 2,000). */
+  neuronsQueryMaxDay: number;
 }
 
 export interface Violation {
@@ -319,6 +335,10 @@ export async function runSim(o: RunOptions): Promise<{ metrics: Metrics; violati
 
   if (checked && localLedger) {
     provider.onCall = async (jobId) => {
+      if (parseAskReservationId(jobId)) {
+        if (localLedger.peek().reservation(jobId)?.status !== "open") violate("admitted-before-spend", `model call for question ${jobId} without an open hold`);
+        return;
+      }
       const job = await jobs.get(jobId);
       const r = job ? localLedger.peek().reservation(reservationIdFor(job)) : undefined;
       if (!job || !r || r.status !== "open" || r.grantedMn < job.estimateMn) {
@@ -357,7 +377,9 @@ export async function runSim(o: RunOptions): Promise<{ metrics: Metrics; violati
   const perKey = new Map<string, number>();
   for (const u of uploads) if (!u.duplicate) perKey.set(u.apiKey, (perKey.get(u.apiKey) ?? 0) + est(u));
   const total = [...perKey.values()].reduce((a, b) => a + b, 0);
-  const drainDays = Math.ceil(Math.max(total / poolBudgetMn(DEFAULT_LEDGER_CONFIG, "ingest"), ...[...perKey.values()].map((v) => v / DEFAULT_LEDGER_CONFIG.keyQuotaMn)));
+  // Questions share the key quota, so a key may ingest only what its questions leave of it (M6).
+  const keyIngestMn = DEFAULT_LEDGER_CONFIG.keyQuotaMn - (checked ? DEFAULT_LEDGER_CONFIG.queryReserveMn : 0);
+  const drainDays = Math.ceil(Math.max(total / poolBudgetMn(DEFAULT_LEDGER_CONFIG, "ingest"), ...[...perKey.values()].map((v) => v / keyIngestMn)));
   // +1: a manual retry after a failure costs up to a day.
   const horizonDays = o.days + drainDays + SETTLE_DAYS + 1;
   const endMs = START_MS + horizonDays * DAY_MS;
@@ -394,11 +416,102 @@ export async function runSim(o: RunOptions): Promise<{ metrics: Metrics; violati
       if (!(e instanceof SimulatedCrash)) throw e; // a crashed cron pass simply runs again next time
     }
   };
+  // --- questions (M6): only under admission control; the naive baseline has no ledger to hold them ---
+  const questions = { asked: 0, answer: 0, not_found: 0, retrieved: 0, budget: 0, failed: 0, embeddingCached: 0, abandoned: 0 };
+  const cache = metered(new MemoryEmbeddingCache(), meter);
+  const queryPool = poolBudgetMn(DEFAULT_LEDGER_CONFIG, "query");
+  const abandonRng = rng.fork("abandon");
+  const keysInUse = [...new Set(uploads.map((u) => u.apiKey))].sort();
+  /** The question's ledger: dies for good at its abandonAt-th call, and with the planted bug never releases. */
+  const askLedger = (abandonAt: number | null, held: { id: string | null }): Ledger => {
+    let calls = 0;
+    let dead = false;
+    const gate = (where: string) => {
+      calls++;
+      if (dead || calls === abandonAt) {
+        dead = true;
+        throw new SimulatedCrash(`question ${where}`);
+      }
+    };
+    const l = ledger;
+    return {
+      ...l,
+      reserve: async (x) => (gate("reserve"), (held.id = x.id), l.reserve(x)),
+      extend: async (x) => (gate("extend"), l.extend(x)),
+      beginAttempt: async (x) => (gate("beginAttempt"), l.beginAttempt(x)),
+      commitAttempt: async (x) => (gate("commitAttempt"), l.commitAttempt(x)),
+      release: async (x) => {
+        gate("release");
+        return o.plantBug === "ask-skips-release" ? { ok: true as const, replay: false, releasedMn: 0 } : l.release(x);
+      },
+      expireAttempts: () => l.expireAttempts(),
+      reservationStatus: (x) => l.reservationStatus(x),
+      admissionView: (x) => l.admissionView(x),
+      reserveMany: (x) => l.reserveMany(x),
+      releaseMany: (x) => l.releaseMany(x),
+      openReservations: () => l.openReservations(),
+      ingestAvailableMn: () => l.ingestAvailableMn(),
+      keyAvailableMn: (k) => l.keyAvailableMn(k),
+      snapshot: () => l.snapshot(),
+    };
+  };
+  /** Citations and retrieved chunks must come from the asker's own ready jobs. */
+  const checkOwnKey = async (asker: string, r: AskResult) => {
+    const cited = r.kind === "answer" ? r.citations : r.kind === "retrieved" ? r.chunks : [];
+    for (const c of cited) {
+      const job = await jobsInner.get(c.jobId);
+      if (!job || job.apiKey !== asker || job.state !== "ready") violate("ask-own-key", `${asker} was given ${c.jobId} (${job ? `${job.apiKey}, ${job.state}` : "no such job"})`);
+    }
+  };
+  if (checked && localLedger) {
+    const qs = generateQuestions(rng.fork("questions"), uploads, START_MS, o.days);
+    qs.forEach((q, i) => {
+      loop.at(q.atMs, `ask ${q.apiKey}`, () => meter.run("ask", async () => {
+        questions.asked++;
+        const abandonAt = faults.roll("askAbandoned") ? abandonRng.int(1, 6) : null; // dies at one of its first six ledger calls
+        const held = { id: null as string | null };
+        const deps: AskDeps = { ledger: askLedger(abandonAt, held), models, vectors: vectorsMetered, jobs: jobsMetered, cache, clock: loop, pricing: config.pricing, config: DEFAULT_ASK_CONFIG };
+        // The planted mix-up hands runAsk the next key's name; the invariants still judge by the real asker.
+        const asKey = o.plantBug === "ask-ignores-key" ? keysInUse[(keysInUse.indexOf(q.apiKey) + 1) % keysInUse.length]! : q.apiKey;
+        let r: AskResult;
+        try {
+          r = await runAsk({ apiKey: asKey, requestId: `sq${i}`, params: { question: q.question, mode: q.mode, topK: q.topK, rerank: q.rerank, minScore: null } }, deps);
+        } catch (e) {
+          if (!(e instanceof SimulatedCrash)) throw e;
+          questions.abandoned++; // the request died; its hold is the sweep's to release
+          return;
+        }
+        questions[r.kind]++;
+        if ("embeddingCached" in r && r.embeddingCached) questions.embeddingCached++;
+        if (held.id && (await localLedger.reservationStatus(held.id)) === "open") violate("ask-released", `${held.id} still open after the question returned ${r.kind}`);
+        await checkOwnKey(q.apiKey, r);
+        const v = localLedger.peek();
+        const qp = v.pool("query");
+        if (qp.committedMn + qp.heldMn > queryPool + v.overrunMn) violate("query-pool-accounting", `${v.day}: query committed ${qp.committedMn} + held ${qp.heldMn} > pool ${queryPool} + overrun ${v.overrunMn}`);
+        sampleLedger();
+      }));
+    });
+  }
+  /** A question's hold is released within the stale time, one sweep period, and an hour of slack. */
+  const strandedAsks = new Set<string>();
+  const checkAsksReleased = async () => {
+    if (!localLedger) return;
+    for (const rid of await localLedger.openReservations()) {
+      const q = parseAskReservationId(rid);
+      if (!q || strandedAsks.has(rid)) continue;
+      if (loop.nowMs() - q.startedAtMs > DEFAULT_ASK_CONFIG.staleAfterMs + SWEEP_PERIOD_MS + 3_600_000) {
+        strandedAsks.add(rid);
+        violate("ask-released", `${rid} still open ${Math.round((loop.nowMs() - q.startedAtMs) / 60_000)} min after the question started`);
+      }
+    }
+  };
+
   for (let t = START_MS + 15 * 60_000; t < endMs; t += 15 * 60_000) {
     loop.at(t, "cron sweep", () => meter.run("cron sweep", async () => {
       await ledger.expireAttempts();
       if (admitted) await survive(() => onSweep(crashy));
       if (admitted) await checkStranded();
+      if (admitted) await checkAsksReleased();
       await retryFailed();
       sampleLedger();
     }));
@@ -418,6 +531,7 @@ export async function runSim(o: RunOptions): Promise<{ metrics: Metrics; violati
   sampleLedger();
 
   // --- end-of-run invariants ---
+  const isAsk = (id: string) => parseAskReservationId(id) !== null;
   for (const e of loop.errors) violate("sim-error", e.message);
   for (const x of meter.over) violate("calls-per-invocation", `${x.label}: ${x.calls} Cloudflare calls in one invocation (limit 50)`);
   const allJobs = jobsInner.all();
@@ -425,6 +539,7 @@ export async function runSim(o: RunOptions): Promise<{ metrics: Metrics; violati
   const byJob = new Map<string, VectorRecord[]>();
   for (const v of stored) byJob.set(v.metadata.jobId, [...(byJob.get(v.metadata.jobId) ?? []), v]);
   const known = new Map<string, Job>(allJobs.map((j) => [j.id, j]));
+  const keyOf = (id: string) => parseAskReservationId(id)?.apiKey ?? known.get(id)?.apiKey ?? "?";
 
   for (const job of allJobs) {
     if (job.state === "ready") {
@@ -477,8 +592,9 @@ export async function runSim(o: RunOptions): Promise<{ metrics: Metrics; violati
   // provider's own 10,000 N cap cannot catch an over-admission of up to the query reserve.)
   if (checked) {
     const pool = poolBudgetMn(DEFAULT_LEDGER_CONFIG, "ingest");
-    for (const [day, mn] of provider.meterMn) if (mn > pool) violate("ingest-spend-within-pool", `${day}: ${mn} mN billed against a ${pool} mN pool`);
-    const keyMax = provider.maxKeyBilledInDay((id) => known.get(id)?.apiKey ?? "?");
+    for (const [day, mn] of provider.billedPerDay((id) => !isAsk(id))) if (mn > pool) violate("ingest-spend-within-pool", `${day}: ${mn} mN billed against a ${pool} mN pool`);
+    for (const [day, mn] of provider.billedPerDay(isAsk)) if (mn > queryPool) violate("query-pool-accounting", `${day}: questions billed ${mn} mN against a ${queryPool} mN pool`);
+    const keyMax = provider.maxKeyBilledInDay(keyOf);
     if (keyMax > DEFAULT_LEDGER_CONFIG.keyQuotaMn) violate("tenant-within-key-quota", `one tenant billed ${keyMax} mN in a day against a ${DEFAULT_LEDGER_CONFIG.keyQuotaMn} mN quota`);
   }
 
@@ -500,7 +616,7 @@ export async function runSim(o: RunOptions): Promise<{ metrics: Metrics; violati
     manualRetries,
     neuronsMaxDay: Math.max(0, ...provider.meterMn.values()) / 1000,
     daysIntoQueryReserve: [...provider.meterMn.values()].filter((mn) => mn > poolBudgetMn(DEFAULT_LEDGER_CONFIG, "ingest")).length,
-    maxTenantNeuronsInDay: provider.maxKeyBilledInDay((id) => known.get(id)?.apiKey ?? "?") / 1000,
+    maxTenantNeuronsInDay: provider.maxKeyBilledInDay(keyOf) / 1000,
     midJobBudgetPauses: pauses,
     providerRefusals: provider.refusals,
     queueOpsMaxDay,
@@ -508,6 +624,8 @@ export async function runSim(o: RunOptions): Promise<{ metrics: Metrics; violati
     workflowRestarts: [...wf.instances.values()].reduce((n, i) => n + i.restarts, 0),
     maxCallsPerInvocation: meter.worst.calls,
     faultsFired: { ...faults.fired },
+    questions,
+    neuronsQueryMaxDay: Math.max(0, ...provider.billedPerDay(isAsk).values()) / 1000,
   };
   return { metrics, violations, trace: loop.trace };
 }

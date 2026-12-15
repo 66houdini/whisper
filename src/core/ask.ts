@@ -277,7 +277,7 @@ export async function runAsk(req: { apiKey: string; requestId: string; params: A
     if (p.rerank) {
       const est = rerankEstimateMn(pricing, cfg, p.question, texts);
       const r = await attempt("rerank", cfg.models.rerank, est, async () => {
-        const out = await models.rerank({ query: p.question, texts });
+        const out = await models.rerank({ jobId: rid, query: p.question, texts });
         if (out.scores.length !== texts.length) throw new ModelError("transient", "unknown", `expected ${texts.length} scores, got ${out.scores.length}`);
         return { value: out.scores, actualMn: out.inputTokens === null ? est : costMn(pricing, cfg.models.rerank, { kind: "tokens", inputTokens: out.inputTokens, outputTokens: 0 }) };
       });

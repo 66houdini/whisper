@@ -16,7 +16,7 @@
  * The driver uses only the Ledger port, so it runs against an in-process ledger, the local Durable
  * Object and the deployed one alike. No Cloudflare types.
  */
-import { DEFAULT_LEDGER_CONFIG, keyUsedMn, poolBudgetMn, reservedMn, type LedgerConfig, type LedgerState } from "../../src/core/ledger-math";
+import { DEFAULT_LEDGER_CONFIG, keyUsedMn, poolBudgetMn, reservedMn, type LedgerConfig, type LedgerState, type Pool } from "../../src/core/ledger-math";
 import type { Ledger } from "../../src/core/ports";
 import { mulberry32, type Rng } from "../../src/core/prng";
 
@@ -28,6 +28,8 @@ export interface DriverOptions {
   inFlight: number;
   /** "overrun": actual spend 0.5-1.5x each estimate. "within-margin": total overrun kept under the safety margin. */
   phase: "overrun" | "within-margin";
+  /** The pool the jobs reserve from (M6 adds "query"). Default "ingest". */
+  pool?: Pool;
 }
 
 export interface DriverReport {
@@ -35,7 +37,7 @@ export interface DriverReport {
   checks: number;
   refusals: Record<string, number>;
   violations: string[];
-  /** The ledger's committed ingest spend at the end. */
+  /** The ledger's committed spend in the driven pool at the end. */
   committedMn: number;
   /** The sum of the driver's accepted, non-replayed commits. */
   driverCommittedMn: number;
@@ -51,7 +53,8 @@ const WITHIN_MARGIN_OVERRUN_MN = 250_000;
 
 export async function runDriver(ledger: Ledger, opts: DriverOptions, cfg: LedgerConfig = DEFAULT_LEDGER_CONFIG): Promise<DriverReport> {
   const rng = mulberry32(opts.seed);
-  const pool = poolBudgetMn(cfg, "ingest");
+  const poolName: Pool = opts.pool ?? "ingest";
+  const pool = poolBudgetMn(cfg, poolName);
   const report: DriverReport = { requests: 0, checks: 0, refusals: {}, violations: [], committedMn: 0, driverCommittedMn: 0, overrunMn: 0, demandMn: 0, maxInFlight: 0, dayRolled: false };
   const refused = new Set<string>();
   let overrunBudget = WITHIN_MARGIN_OVERRUN_MN;
@@ -81,7 +84,7 @@ export async function runDriver(ledger: Ledger, opts: DriverOptions, cfg: Ledger
       report.dayRolled = true;
       return;
     }
-    const used = s.committedMn.ingest + reservedMn(s, "ingest");
+    const used = s.committedMn[poolName] + reservedMn(s, poolName);
     if (used > pool + s.overrunMn) violate(`accounting after ${after}: committed+held ${used} > pool ${pool} + overrun ${s.overrunMn}`);
     const keys = new Set(Object.values(s.reservations).map((r) => r.apiKey));
     for (const k of keys) {
@@ -106,12 +109,12 @@ export async function runDriver(ledger: Ledger, opts: DriverOptions, cfg: Ledger
     const r = rng.fork(`job${i}`);
     const amountMn = r.int(Math.floor(pool / 100), Math.floor((pool * 6) / 100));
     report.demandMn += amountMn;
-    return { id: `cj${opts.seed}-${i}`, apiKey: `key${i % opts.keys}`, amountMn, rng: r };
+    return { id: `${poolName === "ingest" ? "cj" : "cq"}${opts.seed}-${i}`, apiKey: `key${i % opts.keys}`, amountMn, rng: r };
   });
 
   const runJob = async (job: { id: string; apiKey: string; amountMn: number; rng: Rng }) => {
     const { rng: r } = job;
-    const res = await call(() => ledger.reserve({ id: job.id, pool: "ingest", apiKey: job.apiKey, amountMn: job.amountMn }));
+    const res = await call(() => ledger.reserve({ id: job.id, pool: poolName, apiKey: job.apiKey, amountMn: job.amountMn }));
     if (!res.ok) {
       refuse(job.id, res.reason);
       await check(`refused ${job.id}`);
@@ -119,7 +122,7 @@ export async function runDriver(ledger: Ledger, opts: DriverOptions, cfg: Ledger
     }
     await check(`reserve ${job.id}`);
     if (r.chance(0.1)) {
-      const again = await call(() => ledger.reserve({ id: job.id, pool: "ingest", apiKey: job.apiKey, amountMn: job.amountMn }));
+      const again = await call(() => ledger.reserve({ id: job.id, pool: poolName, apiKey: job.apiKey, amountMn: job.amountMn }));
       if (!again.ok || !again.replay) violate(`replay: reserve ${job.id} replay was not a no-op`);
     }
     const attempts = r.int(1, 5);
@@ -165,7 +168,7 @@ export async function runDriver(ledger: Ledger, opts: DriverOptions, cfg: Ledger
   await Promise.all(Array.from({ length: opts.inFlight }, worker));
 
   const end = await call(() => ledger.snapshot());
-  report.committedMn = end.committedMn.ingest;
+  report.committedMn = end.committedMn[poolName];
   report.overrunMn = end.overrunMn;
   if (!report.dayRolled && report.committedMn !== report.driverCommittedMn) {
     violate(`total: ledger committed ${report.committedMn} != driver's accepted commits ${report.driverCommittedMn}`);

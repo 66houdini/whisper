@@ -37,7 +37,8 @@ export interface ModelClient {
   complete(req: { jobId: string; system: string; user: string; maxTokens: number }): Promise<{ text: string; inputTokens: number; outputTokens: number; neurons: number }>;
   embed(req: { jobId: string; texts: string[] }): Promise<{ vectors: number[][]; inputTokens: number }>;
   /** Scores in [0, 1], index-aligned with texts. inputTokens is null when the provider reports none (M6). */
-  rerank(req: { query: string; texts: string[] }): Promise<{ scores: number[]; inputTokens: number | null }>;
+  /** jobId names what the call is billed to (a question's reservation id); providers may ignore it. */
+  rerank(req: { jobId?: string; query: string; texts: string[] }): Promise<{ scores: number[]; inputTokens: number | null }>;
 }
 
 export interface VectorRecord {

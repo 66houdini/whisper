@@ -44,6 +44,20 @@ describe("concurrency driver", () => {
     expect(r.checks).toBeGreaterThan(OPTS.jobs); // every job is checked at least once, admitted ones several times
   });
 
+  it("the query pool: a correct ledger shows no violations, and demand exceeds the pool", async () => {
+    const r = await runDriver(fresh(), { ...OPTS, pool: "query" });
+    expect(r.violations).toEqual([]);
+    expect(r.committedMn).toBe(r.driverCommittedMn);
+    expect(r.demandMn).toBeGreaterThanOrEqual(2 * poolBudgetMn(DEFAULT_LEDGER_CONFIG, "query"));
+    expect(r.refusals["insufficient_pool"] ?? 0).toBeGreaterThan(0);
+  });
+
+  it("the driver catches a ledger that ignores the query pool's cap", async () => {
+    const lax = new LocalLedger({ ...DEFAULT_LEDGER_CONFIG, queryReserveMn: 3 * DEFAULT_LEDGER_CONFIG.queryReserveMn }, fakeClock(Date.UTC(2026, 11, 12, 9)));
+    const r = await runDriver(lax, { ...OPTS, pool: "query" });
+    expect(r.violations.some((v) => v.startsWith("accounting"))).toBe(true);
+  });
+
   it("is deterministic for a seed against the in-process ledger", async () => {
     const a = await runDriver(fresh(), OPTS);
     const b = await runDriver(fresh(), OPTS);

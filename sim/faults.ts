@@ -28,9 +28,11 @@ export interface FaultRates {
   readRegressMaxMs: number;
   /** Per step: the platform ends the instance as errored after the step ran, before its checkpoint, and never restarts it. */
   instanceKilled: number;
+  /** Per question: the request dies at one of its ledger calls and never comes back (M6); the sweep must release its hold. */
+  askAbandoned: number;
 }
 
-export type FaultKind = "queueDuplicate" | "crashBeforeCheckpoint" | "crashAfterCheckpoint" | "modelTransient" | "modelLostResponse" | "vectorNeverVisible" | "consumerCrash" | "slowRestart" | "instanceKilled" | "readRegress";
+export type FaultKind = "queueDuplicate" | "crashBeforeCheckpoint" | "crashAfterCheckpoint" | "modelTransient" | "modelLostResponse" | "vectorNeverVisible" | "consumerCrash" | "slowRestart" | "instanceKilled" | "readRegress" | "askAbandoned";
 export type DelayKind = "queueDelayMaxMs" | "vectorVisibilityMaxMs" | "slowRestartMaxMs" | "readRegressMaxMs";
 
 export const DEFAULT_FAULTS: FaultRates = {
@@ -48,6 +50,7 @@ export const DEFAULT_FAULTS: FaultRates = {
   readRegress: 0.05,
   readRegressMaxMs: 10 * 60_000,
   instanceKilled: 0.0005, // a 90-step job is killed in ~4.5% of runs; four in a row would exhaust the sim user's retries
+  askAbandoned: 0.03,
 };
 
 export const NO_FAULTS: FaultRates = {
@@ -65,6 +68,7 @@ export const NO_FAULTS: FaultRates = {
   readRegress: 0,
   readRegressMaxMs: 0,
   instanceKilled: 0,
+  askAbandoned: 0,
 };
 
 export class Faults {

@@ -21,7 +21,7 @@ describe("runSim", () => {
         expect(r.metrics.ledgerOverMeterNeurons).toBeGreaterThanOrEqual(0);
       }
     }
-  });
+  }, 240_000); // M6 questions make each run several times slower: the ledger copies its records per write
 
   it("instances the platform kills (1% per step) never leave a job stranded as running", async () => {
     for (let seed = 1; seed <= 2; seed++) {
@@ -63,6 +63,8 @@ describe("planted bugs are caught", () => {
     ["unbatched-calls", ["calls-per-invocation"]],
     ["audio-swapped", ["transcribe-within-measured"]],
     ["sweep-ignores-status", ["no-stranded-running"]],
+    ["ask-skips-release", ["ask-released"]],
+    ["ask-ignores-key", ["ask-own-key"]],
   ];
   for (const [bug, invariants] of cases) {
     it(`${bug} is found within 50 seeds`, async () => {
@@ -73,4 +75,18 @@ describe("planted bugs are caught", () => {
       throw new Error(`${bug} not detected in 50 seeds`);
     });
   }
+});
+
+describe("questions in the simulator (M6)", () => {
+  it("seed 1 asks questions every day: some answered with citations, some retrieved, some abandoned, none left holding", async () => {
+    const r = await runSim({ ...DEFAULT_RUN, seed: 1 });
+    expect(r.violations).toEqual([]);
+    const q = r.metrics.questions;
+    expect(q.asked).toBeGreaterThan(100);
+    expect(q.answer).toBeGreaterThan(0);
+    expect(q.retrieved).toBeGreaterThan(0);
+    expect(q.embeddingCached).toBeGreaterThan(0);
+    expect(q.abandoned).toBeGreaterThan(0); // requests that died mid-question, left for the sweep
+    expect(r.metrics.neuronsQueryMaxDay).toBeLessThanOrEqual(2_000);
+  });
 });

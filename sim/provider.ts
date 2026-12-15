@@ -4,6 +4,7 @@
  * would pass the day's allocation.
  */
 import type { AudioChunk, Word } from "../src/core/chunking";
+import { NOT_FOUND_REPLY, parseAskReservationId } from "../src/core/ask";
 import { utcDay } from "../src/core/clock";
 import type { IngestConfig } from "../src/core/ingest";
 import { ModelError, type ModelClient } from "../src/core/ports";
@@ -64,6 +65,17 @@ export class MockProvider implements ModelClient {
     return result();
   }
 
+  /** Milli-Neurons billed per UTC day to the job ids that match. */
+  billedPerDay(match: (jobId: string) => boolean): Map<string, number> {
+    const out = new Map<string, number>();
+    for (const [day, byJob] of this.billedByDayJob) {
+      let mn = 0;
+      for (const [job, v] of byJob) if (match(job)) mn += v;
+      out.set(day, mn);
+    }
+    return out;
+  }
+
   /** The most milli-Neurons one tenant was billed in any one UTC day. */
   maxKeyBilledInDay(keyOf: (jobId: string) => string): number {
     let best = 0;
@@ -87,6 +99,15 @@ export class MockProvider implements ModelClient {
     const outputTokens = this.rng.int(Math.min(20, req.maxTokens), Math.min(req.maxTokens, 120));
     const cost = costMn(this.opts.pricing, this.opts.models.llm, { kind: "tokens", inputTokens, outputTokens });
     const garbage = this.rng.chance(0.05);
+    if (parseAskReservationId(req.jobId)) {
+      // An answer to a question: cites the excerpts it was given, sometimes out of range, sometimes none.
+      const sent = (req.user.match(/^\[\d+\] /gm) ?? []).length;
+      const u = this.rng.next();
+      const cite = this.rng.int(1, Math.max(1, sent));
+      const text =
+        u < 0.1 ? NOT_FOUND_REPLY : u < 0.15 ? "The excerpts say several things." : u < 0.2 ? `See [${sent + 3}] and [${cite}].` : `It is said in [1]${sent > 1 ? ` and [${cite}]` : ""}.`;
+      return this.bill(req.jobId, this.rng.int(200, 2_000), cost, () => ({ text, inputTokens, outputTokens, neurons: cost / 1000 }));
+    }
     return this.bill(req.jobId, this.rng.int(200, 2_000), cost, () => ({
       text: garbage ? "Sorry, I can't help with that." : JSON.stringify({ title: `Recording ${req.jobId.slice(2, 10)}`, summary: req.user.slice(0, 200) }),
       inputTokens,
@@ -96,7 +117,7 @@ export class MockProvider implements ModelClient {
   }
 
   /** Word overlap as the score; billed by input bytes, as the real reranker reports no usage. */
-  async rerank(req: { query: string; texts: string[] }) {
+  async rerank(req: { jobId?: string; query: string; texts: string[] }) {
     const inputTokens = req.texts.reduce((n, t) => n + new TextEncoder().encode(req.query + t).length + 4, 0);
     const cost = costMn(this.opts.pricing, this.opts.rerankModel ?? "@cf/baai/bge-reranker-base", { kind: "tokens", inputTokens, outputTokens: 0 });
     const q = new Set(req.query.toLowerCase().split(/\W+/).filter(Boolean));
@@ -107,7 +128,7 @@ export class MockProvider implements ModelClient {
       for (const w of q) if (words.has(w)) hit++;
       return hit / q.size;
     };
-    return this.bill(`ask:${req.query.slice(0, 16)}`, this.rng.int(100, 800), cost, () => ({ scores: req.texts.map(score), inputTokens: null }));
+    return this.bill(req.jobId ?? `ask:${req.query.slice(0, 16)}`, this.rng.int(100, 800), cost, () => ({ scores: req.texts.map(score), inputTokens: null }));
   }
 
   async embed(req: { jobId: string; texts: string[] }) {
