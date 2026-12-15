@@ -74,10 +74,15 @@ These come from two integration runs on `whisper-rag-it`
   first write straight to the last.
 - **`processedUpToDatetime` is an ISO processing time.** For the last write it was 165 ms after the
   Worker saw the upsert return.
-- **What verify does now.** A batch counts as processed when its mutation is named, or when the
-  processed time is at or after the moment its upsert returned. A backward read names an older
-  mutation and an older time, so it can delay verify but never pass it. Every vector must still read
-  back by id.
+- **What verify does now.** A batch counts as processed when Vectorize names its own mutation id.
+  A processed time later than the upsert's return is not proof on its own: it can belong to another
+  job's earlier write, processed while this batch is still queued. That case was found in the M5
+  review.
+- **The fallback.** Batches are processed together and not every id gets named. So after 15 minutes
+  of waiting, verify also accepts a processed time at or after the upsert returned.
+  - The fallback can pass before the batch is processed.
+  - Every vector must still read back by id.
+  - A backward read only shows an older time, so it never satisfies the fallback.
 
 ## Workflow status calls
 

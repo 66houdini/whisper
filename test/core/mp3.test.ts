@@ -90,6 +90,36 @@ describe("measureMp3", () => {
     expect(measureMp3(cat(repeat(frame(2, 32, 16000), 10), repeat(frame(2, 32, 22050), 10))).ok).toBe(false);
   });
 
+  // M5 review: the server's measurement must not be cut short by bytes a client puts between frames.
+  it("a junk byte between frames does not hide the audio after it", () => {
+    const f = frame(2, 32, 16000);
+    expect(measureMp3(cat(repeat(f, 3), new Uint8Array([0]), repeat(f, 1000)))).toMatchObject({ ok: true, frames: 1003, seconds: 36.108 });
+    // junk every few frames, and after a trailing-looking tag: still every frame is counted
+    const mixed = cat(repeat(f, 50), new TextEncoder().encode("junk"), repeat(f, 50), new TextEncoder().encode("APETAGEX"), new Uint8Array(40), repeat(f, 50));
+    expect(measureMp3(mixed)).toMatchObject({ ok: true, frames: 150 });
+  });
+
+  it("audio that cannot be followed is refused, not measured short", () => {
+    const f = frame(2, 32, 16000);
+    // Runs of two frames between junk bytes never form a chain of three: refuse rather than count three frames.
+    const parts: Uint8Array[] = [repeat(f, 3)];
+    for (let k = 0; k < 400; k++) parts.push(new Uint8Array([0]), repeat(f, 2));
+    const r = measureMp3(cat(...parts));
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.error).toMatch(/unrecognised data after the audio/);
+    // more than 1 KB of unknown bytes after the audio is refused; a little is tolerated
+    expect(measureMp3(cat(repeat(f, 100), new Uint8Array(5_000).fill(0x41))).ok).toBe(false);
+    expect(measureMp3(cat(repeat(f, 100), new Uint8Array(500).fill(0x41)))).toMatchObject({ ok: true, frames: 100 });
+  });
+
+  it("padding after the audio, and a second ID3v2 tag before it, are not refused", () => {
+    const f = frame(2, 32, 16000);
+    const pad = new Uint8Array(1_200).map((_, i) => (i % 4 < 2 ? 0xff : 0));
+    expect(measureMp3(cat(repeat(f, 100), pad))).toMatchObject({ ok: true, frames: 100, seconds: 3.6 });
+    expect(measureMp3(cat(id3v2(300), id3v2(70_000), repeat(f, 100)))).toMatchObject({ ok: true, frames: 100 });
+    expect(measureMp3(cat(repeat(f, 100), id3v2(20_000)))).toMatchObject({ ok: true, frames: 100 });
+  });
+
   it("ignores a truncated last frame", () => {
     const whole = repeat(frame(2, 32, 16000), 20);
     const r = measureMp3(cat(whole, frame(2, 32, 16000).slice(0, 50)));

@@ -71,9 +71,34 @@ function isMetadataFrame(b: Uint8Array, i: number, h: Header): boolean {
 
 /** How far to look past an ID3 tag for the first frame. */
 const MAX_LEADING_JUNK = 64 * 1024;
+/** Unknown bytes tolerated after the last frame when no tag or padding explains them. */
+const SMALL_TRAILING_JUNK = 1024;
+/** Tags that may follow the audio, whatever their size. */
+const TRAILER_TAGS = ["APETAGEX", "TAG", "LYRICS", "ID3"];
+
+/** The frame at `j` if it starts a chain of three frames matching `first`'s sample rate and version. */
+function chainAt(b: Uint8Array, j: number, first: Header): Header | null {
+  let at = j;
+  let h0: Header | null = null;
+  for (let k = 0; k < 3; k++) {
+    const h = header(b, at);
+    if (typeof h === "string" || h.sampleRate !== first.sampleRate || h.version !== first.version) return null;
+    if (k === 0) h0 = h;
+    at += h.length;
+  }
+  return h0;
+}
+
+/** Where audio resumes after `from`, or -1: a client's junk between frames must not hide the frames after it. */
+function nextChain(b: Uint8Array, from: number, first: Header): number {
+  for (let j = from; j + 4 <= b.length; j++) if (b[j] === 0xff && chainAt(b, j, first)) return j;
+  return -1;
+}
 
 export function measureMp3(b: Uint8Array): Mp3Result {
-  let i = skipId3v2(b);
+  // One or more ID3v2 tags may lead the file.
+  let i = 0;
+  for (let n = skipId3v2(b); n > 0 && i < b.length; n = skipId3v2(b.subarray(i))) i += n;
   if (i >= b.length) return { ok: false, error: "no MPEG audio frames found" };
 
   // Find the first frame that starts a chain of three: a lone 0xFF 0xE? in junk is not a frame.
@@ -100,9 +125,18 @@ export function measureMp3(b: Uint8Array): Mp3Result {
   for (;;) {
     const h = header(b, i);
     if (typeof h === "string") {
-      // The end of the audio: a trailing tag, or junk. Reserved values mid-stream are corruption.
-      if (h === "end" || h === "no sync") break;
-      return { ok: false, error: `${h} at byte ${i}` };
+      if (h === "end") break;
+      // Not a frame: counting stops only where no audio follows. Junk between frames is skipped and
+      // the frames after it counted, so the measured length cannot be cut short by the client.
+      const resume = nextChain(b, i + 1, first);
+      if (resume >= 0) {
+        i = resume;
+        continue;
+      }
+      const rest = b.subarray(i);
+      const explained = rest.every((x) => x === 0 || x === 0xff) || TRAILER_TAGS.some((t) => tagAt(b, i, t)) || rest.length <= SMALL_TRAILING_JUNK;
+      if (explained) break;
+      return { ok: false, error: `unrecognised data after the audio at byte ${i} (${rest.length} bytes): not an MP3 this service can measure` };
     }
     if (h.sampleRate !== first.sampleRate || h.version !== first.version) return { ok: false, error: `sample rate or MPEG version changes at byte ${i}` };
     if (i + h.length > b.length) break; // truncated last frame

@@ -213,16 +213,22 @@ export interface WrittenBatch {
 }
 const LEGACY_BATCH = { mutationId: null, writtenAtMs: null };
 
+/** How long verify waits for the index to name a batch's own mutation before accepting a later processed time. */
+export const MUTATION_FALLBACK_MS = 15 * 60_000;
+
 /**
  * Whether the index has processed a write. Mutation ids are random (measured M5), so they cannot be
- * compared: the write counts as processed when the index names its mutation, or reports a processed
- * time at or after the moment the upsert returned. describe() reads can go backwards; a backward read
- * only names an older mutation and time, so it can delay verify but never pass it.
+ * compared, and only the batch's own id proves it processed: a processed time after this upsert
+ * returned can belong to another job's earlier write, processed while this one is still queued.
+ * Because batches are processed together and not every id is named, a processed time at or after the
+ * upsert returned is accepted as a fallback once MUTATION_FALLBACK_MS has passed; that fallback can pass
+ * early, and the caller still requires every vector to read back. describe() reads can go backwards.
  */
-export function mutationReached(mine: { mutationId: string | null; writtenAtMs: number | null }, seen: ProcessedUpTo): boolean {
+export function mutationReached(mine: { mutationId: string | null; writtenAtMs: number | null }, seen: ProcessedUpTo, nowMs: number): boolean {
   if (mine.mutationId === null && mine.writtenAtMs === null) return true;
   if (mine.mutationId !== null && seen.mutationId === mine.mutationId) return true;
-  return mine.writtenAtMs !== null && seen.atMs !== null && seen.atMs >= mine.writtenAtMs;
+  if (mine.writtenAtMs === null || nowMs - mine.writtenAtMs < MUTATION_FALLBACK_MS) return false;
+  return seen.atMs !== null && seen.atMs >= mine.writtenAtMs;
 }
 
 export async function runIngest(jobId: string, runNo: number, step: StepRunner, deps: IngestDeps): Promise<IngestOutcome> {
@@ -364,7 +370,7 @@ export async function runIngest(jobId: string, runNo: number, step: StepRunner, 
         const got = await vectors.getByIds(ids);
         if (got.length < ids.length) throw new RetryableError(`${ids.length - got.length} of ${ids.length} vectors not visible yet`);
         const mine = typeof written === "number" ? LEGACY_BATCH : written;
-        if (!mutationReached(mine, await vectors.processedUpTo())) throw new RetryableError(`the index has not processed mutation ${mine.mutationId} yet`);
+        if (!mutationReached(mine, await vectors.processedUpTo(), clock.nowMs())) throw new RetryableError(`the index has not processed mutation ${mine.mutationId} yet`);
         return got.length;
       });
     }
