@@ -15,6 +15,7 @@
  * writing anything, so the next page gets its own invocation even if this one dies.
  */
 import { validateManifest, type ChunkManifest, checkMeasured, type ChunkAudio } from "./chunking";
+import { DEFAULT_ASK_CONFIG, parseAskReservationId } from "./ask";
 import { nextUtcResetMs, type Clock } from "./clock";
 import { KEY_NAME, jobIdFor } from "./ids";
 import { reservationIdFor, type IngestConfig } from "./ingest";
@@ -64,6 +65,8 @@ export interface AdmissionDeps {
   /** Index-aligned with instanceIds. One call for a whole page of running jobs. */
   instanceStatus(instanceIds: string[]): Promise<InstanceStatus[]>;
   enqueue(jobId: string): Promise<void>;
+  /** A question's hold older than this is released by the sweep (M6). Default DEFAULT_ASK_CONFIG.staleAfterMs. */
+  askStaleAfterMs?: number;
 }
 
 export function instanceIdFor(job: Pick<Job, "id" | "runNo">): string {
@@ -239,15 +242,24 @@ export async function onSweep(deps: AdmissionDeps): Promise<{ restarted: string[
     }
   }
 
-  const openIds = rotatingPage(await ledger.openReservations(), nowMs);
+  const allOpen = rotatingPage(await ledger.openReservations(), nowMs);
+  // A question's hold (M6) is abandoned once it is older than the attempt timeout plus a margin: the
+  // request that held it died. Releasing it first presumes any open attempt spent (releaseMany).
+  const staleAfterMs = deps.askStaleAfterMs ?? DEFAULT_ASK_CONFIG.staleAfterMs;
+  const staleAsks = allOpen.filter((rid) => {
+    const q = parseAskReservationId(rid);
+    return q !== null && q.startedAtMs + staleAfterMs < nowMs;
+  });
+  const openIds = allOpen.filter((rid) => parseAskReservationId(rid) === null);
   const jobIdOf = (rid: string) => rid.slice(0, rid.lastIndexOf(":run"));
-  const holders = new Map((await jobs.getMany([...new Set(openIds.map(jobIdOf))])).map((j) => [j.id, j]));
+  const holders = new Map((openIds.length ? await jobs.getMany([...new Set(openIds.map(jobIdOf))]) : []).map((j) => [j.id, j]));
   const finished = new Set<JobState>(["ready", "failed", "rejected"]);
   const toRelease = openIds.filter((rid) => {
     const j = holders.get(jobIdOf(rid));
     // Finished jobs, and runs older than the job's current run, hold budget they will never spend.
     return j !== undefined && (finished.has(j.state) || Number(rid.slice(rid.lastIndexOf(":run") + 4)) < j.runNo);
   });
+  toRelease.push(...staleAsks);
   if (toRelease.length) {
     const results = await ledger.releaseMany(toRelease);
     toRelease.forEach((rid, i) => {

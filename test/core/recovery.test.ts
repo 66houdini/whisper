@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { instanceIdFor, onQueueMessage, onReset, onRetry, onSweep, type InstanceStatus } from "../../src/core/admission";
 import { reservationIdFor, runIngest } from "../../src/core/ingest";
+import { askReservationId } from "../../src/core/ask";
 import type { Job } from "../../src/core/job-state";
 import { Crash, TestRunner } from "./fakes";
 import { THREE, minutes, world } from "./world";
@@ -179,5 +180,24 @@ describe("Workflows the platform ended (M5)", () => {
     expect(await onSweep(w.admission)).toEqual({ restarted: [id], released: [], ended: [] });
     expect((await w.jobs.get(id))!.state).toBe("running");
     expect(w.started.length).toBe(2);
+  });
+});
+
+describe("abandoned questions (M6)", () => {
+  it("sweep: releases a question abandoned past the stale time, and leaves a fresh one", async () => {
+    const w = world();
+    const oldId = askReservationId("k1", w.clock.nowMs(), "old");
+    await w.ledger.reserve({ id: oldId, pool: "query", apiKey: "k1", amountMn: 5_000 });
+    await w.ledger.beginAttempt({ attemptId: `${oldId}:answer`, reservationId: oldId, model: "m", step: "answer", attemptNo: 1, estimateMn: 4_000 });
+    w.clock.advance(20 * 60_000); // the old question has been in flight 20 minutes
+    const newId = askReservationId("k1", w.clock.nowMs(), "new");
+    await w.ledger.reserve({ id: newId, pool: "query", apiKey: "k1", amountMn: 5_000 });
+    w.clock.advance(60_000 + 1);
+    const out = await onSweep(w.admission);
+    expect(out.released).toEqual([oldId]);
+    expect(await w.ledger.reservationStatus(oldId)).toBe("released");
+    expect(await w.ledger.reservationStatus(newId)).toBe("open");
+    const s = await w.ledger.snapshot();
+    expect(s.attempts[`${oldId}:answer`]).toMatchObject({ status: "presumed", chargedMn: 4_000 }); // the lost answer is presumed billed
   });
 });

@@ -6,6 +6,7 @@
 import { DurableObject, WorkflowEntrypoint, type WorkflowEvent, type WorkflowStep } from "cloudflare:workers";
 import { NonRetryableError } from "cloudflare:workflows";
 import type { AiLike, D1Like, R2Like, VectorizeLike } from "./adapters/bindings";
+import { D1EmbeddingCache } from "./adapters/d1-embedding-cache";
 import { D1JobStore } from "./adapters/d1-job-store";
 import { handleApi, parseApiKeys, sameSecret } from "./adapters/http-api";
 import { handleLedgerDebug } from "./adapters/ledger-debug";
@@ -15,6 +16,7 @@ import { VectorizeStore } from "./adapters/vectorize-store";
 import { workflowStepRunner, type WorkflowStepLike } from "./adapters/workflow-step";
 import { WorkersAiModelClient } from "./adapters/workers-ai";
 import { onQueueMessage, onReset, onSweep, type AdmissionDeps } from "./core/admission";
+import { DEFAULT_ASK_CONFIG, runAsk, type AskDeps } from "./core/ask";
 import { instanceStatuses } from "./adapters/workflow-status";
 import { DEFAULT_INGEST_CONFIG, runIngest, type IngestDeps } from "./core/ingest";
 import { DEFAULT_LEDGER_CONFIG, type LedgerState, type Ok, type Pool } from "./core/ledger-math";
@@ -212,7 +214,17 @@ function wire(env: Env) {
     clock,
     config,
   };
-  return { admission, ingest, ledger };
+  const ask: AskDeps = {
+    ledger,
+    models: new WorkersAiModelClient(env.AI, env.OBJECTS, config.models, config.pricing, DEFAULT_ASK_CONFIG.models.rerank),
+    vectors: new VectorizeStore(env.VECTORS),
+    jobs,
+    cache: new D1EmbeddingCache(env.JOBS, clock),
+    clock,
+    pricing: config.pricing,
+    config: DEFAULT_ASK_CONFIG,
+  };
+  return { admission, ingest, ledger, ask };
 }
 
 export class IngestWorkflow extends WorkflowEntrypoint<Env, IngestParams> {
@@ -258,7 +270,7 @@ export default {
   async fetch(req: Request, env: Env): Promise<Response> {
     const url = new URL(req.url);
     if (url.pathname === "/health") return Response.json({ ok: true });
-    const { admission, ledger } = wire(env);
+    const { admission, ledger, ask } = wire(env);
     const { keys: apiKeys, rejected } = parseApiKeys(env.API_KEYS ?? "");
     if (rejected.length) console.warn(JSON.stringify({ event: "api_keys_rejected", names: rejected }));
     if (Object.keys(apiKeys).length === 0) return Response.json({ error: "service unavailable" }, { status: 503 });
@@ -282,7 +294,13 @@ export default {
         return Response.json({ error: "no such probe" }, { status: 404 });
       }
     }
-    return handleApi(req, { apiKeys, bucket: env.OBJECTS, admission, budget: () => ledger.summary() });
+    return handleApi(req, {
+      apiKeys,
+      bucket: env.OBJECTS,
+      admission,
+      budget: () => ledger.summary(),
+      ask: (apiKey, requestId, params) => runAsk({ apiKey, requestId, params }, ask),
+    });
   },
 
   async queue(batch: MessageBatch<{ jobId: string }>, env: Env): Promise<void> {

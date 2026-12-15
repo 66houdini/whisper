@@ -3,6 +3,7 @@ import { handleApi, parseApiKeys, type ApiDeps } from "../../src/adapters/http-a
 import { planChunks, type ChunkManifest } from "../../src/core/chunking";
 import { sha256Hex } from "../../src/core/ids";
 import { world } from "../core/world";
+import type { AskParams, AskResult } from "../../src/core/ask";
 import { fakeR2, mp3Of, sha256HexOf } from "./fakes";
 
 const TOKEN = "s3cret-token";
@@ -12,7 +13,13 @@ type Caller = (method: string, path: string, body?: unknown, headers?: Record<st
 function api(keys: Record<string, string> = { alice: TOKEN }) {
   const w = world();
   const bucket = fakeR2();
+  const asked: { apiKey: string; requestId: string; params: AskParams }[] = [];
+  let answer: AskResult = { kind: "answer", answer: "Five kinds [1].", citations: [{ jobId: "j1", startSec: 10, endSec: 20, text: "five kinds" }], spentMn: 21_700, embeddingCached: false };
   const deps: ApiDeps = {
+    ask: async (apiKey, requestId, params) => {
+      asked.push({ apiKey, requestId, params });
+      return answer;
+    },
     apiKeys: keys,
     bucket,
     admission: w.admission,
@@ -29,7 +36,7 @@ function api(keys: Record<string, string> = { alice: TOKEN }) {
         }),
         deps,
       );
-  return { w, bucket, deps, call: as(TOKEN), as };
+  return { w, bucket, deps, call: as(TOKEN), as, asked, answerWith: (r: AskResult) => (answer = r) };
 }
 
 /** Uploads one chunk with a correct checksum and length. */
@@ -225,5 +232,70 @@ describe("HTTP API: keys and pinned audio", () => {
     const { deps } = api();
     const res = await handleApi(new Request("https://x/v1/budget", { headers: { authorization: `Bearer ${TOKEN}` } }), { ...deps, apiKeys: null as unknown as Record<string, string> });
     expect(res.status).toBe(401);
+  });
+});
+
+describe("POST /v1/ask (M6)", () => {
+  const NOW = Date.UTC(2026, 11, 15, 22, 0, 0);
+  it("maps each result to its response", async () => {
+    const { call, asked, answerWith } = api();
+    let res = await call("POST", "/v1/ask", { question: "What kinds?" }, { "cf-ray": "8f1a2b3c4d5e-LHR" });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ answered: true, answer: "Five kinds [1].", citations: [{ jobId: "j1", startSec: 10, endSec: 20, text: "five kinds" }], spentN: 21.7, cached: { embedding: false } });
+    expect(asked[0]).toEqual({ apiKey: "alice", requestId: "8f1a2b3c4d5e-LHR", params: { question: "What kinds?", mode: "answer", topK: 5, rerank: true, minScore: null } });
+
+    answerWith({ kind: "not_found", by: "gate", spentMn: 120, embeddingCached: true });
+    res = await call("POST", "/v1/ask", { question: "q" });
+    expect(await res.json()).toEqual({ answered: false, reason: "not found in your audio", citations: [], spentN: 0.12, cached: { embedding: true } });
+
+    answerWith({ kind: "retrieved", chunks: [{ jobId: "j1", chunkIndex: 3, startSec: 1, endSec: 2, text: "t", score: 0.9 }], spentMn: 2_400, embeddingCached: false });
+    res = await call("POST", "/v1/ask", { question: "q", mode: "retrieve" });
+    expect(await res.json()).toEqual({ chunks: [{ jobId: "j1", chunkIndex: 3, startSec: 1, endSec: 2, text: "t", score: 0.9 }], spentN: 2.4, cached: { embedding: false } });
+
+    answerWith({ kind: "failed", step: "search", error: "vectorize down", spentMn: 120 });
+    res = await call("POST", "/v1/ask", { question: "q" });
+    expect(res.status).toBe(502);
+    expect(await res.json()).toEqual({ error: "search failed", step: "search" });
+
+    answerWith({ kind: "failed", step: "rerank", error: "x", spentMn: 120 });
+    expect(await (await call("POST", "/v1/ask", { question: "q" })).json()).toEqual({ error: "model call failed", step: "rerank" });
+
+    answerWith({ kind: "failed", step: "ledger", error: "x", spentMn: 0 });
+    res = await call("POST", "/v1/ask", { question: "q" });
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({ error: "ledger unavailable" });
+  });
+
+  it("a budget refusal is a 429 with Retry-After and the reset time", async () => {
+    const { call, answerWith, deps } = api();
+    deps.nowMs = () => NOW;
+    answerWith({ kind: "budget", reason: "insufficient_pool", resetsAtMs: Date.UTC(2026, 11, 16), spentMn: 0 });
+    const res = await call("POST", "/v1/ask", { question: "q" });
+    expect(res.status).toBe(429);
+    expect(res.headers.get("retry-after")).toBe(String(2 * 3600));
+    expect(await res.json()).toEqual({ error: "budget exhausted", reason: "insufficient_pool", resetsAt: "2026-12-16T00:00:00.000Z" });
+    // never less than a second, even at the reset itself
+    deps.nowMs = () => Date.UTC(2026, 11, 16);
+    expect((await call("POST", "/v1/ask", { question: "q" })).headers.get("retry-after")).toBe("1");
+  });
+
+  it("a malformed body is a 400 and never reaches the question path; no key is a 401", async () => {
+    const { call, asked, deps } = api();
+    for (const body of ["not json", { question: "" }, { question: "q", topK: 99 }, [1]]) {
+      const res = await call("POST", "/v1/ask", body);
+      expect(res.status, JSON.stringify(body)).toBe(400);
+      expect(await res.json()).toHaveProperty("error");
+    }
+    expect(asked).toEqual([]);
+    const res = await handleApi(new Request("https://x/v1/ask", { method: "POST", body: JSON.stringify({ question: "q" }) }), deps);
+    expect(res.status).toBe(401);
+  });
+
+  it("without a ray id the request id is random, and never contains a colon", async () => {
+    const { call, asked } = api();
+    await call("POST", "/v1/ask", { question: "q" });
+    await call("POST", "/v1/ask", { question: "q" }, { "cf-ray": "a:b:c" });
+    expect(asked[0]!.requestId).toMatch(/^[0-9a-f-]{36}$/);
+    expect(asked[1]!.requestId).toBe("abc");
   });
 });

@@ -7,6 +7,9 @@
  *   GET  /v1/jobs/:id                    job state
  *   POST /v1/jobs/:id/retry              start a new run of a failed job
  *   GET  /v1/budget                      today's Neurons
+ *   POST /v1/ask                         { question, mode?, topK?, rerank?, minScore? }: an answer with
+ *                                        citations, or ranked chunks (mode "retrieve"); 429 when the
+ *                                        query budget is exhausted, with Retry-After (M6)
  *
  * Every request needs `Authorization: Bearer <token>`; the key's name is the tenant for quotas.
  */
@@ -15,6 +18,7 @@ import { MAX_CHUNKS, checkMeasured, validateManifest, type ChunkAudio, type Chun
 import { measureMp3 } from "../core/mp3";
 import { KEY_NAME, audioKeyFor, isContentHash, jobIdFor } from "../core/ids";
 import { DEFAULT_INGEST_CONFIG } from "../core/ingest";
+import { DEFAULT_ASK_CONFIG, parseAskBody, type AskParams, type AskResult } from "../core/ask";
 import type { R2Like } from "./bindings";
 import type { LedgerSummary } from "./ledger-store";
 
@@ -24,6 +28,30 @@ export interface ApiDeps {
   bucket: R2Like;
   admission: AdmissionDeps;
   budget(): Promise<LedgerSummary>;
+  /** One question under the ledger (runAsk with the deployed adapters). */
+  ask(apiKey: string, requestId: string, params: AskParams): Promise<AskResult>;
+  /** For Retry-After; the Worker's clock by default. */
+  nowMs?: () => number;
+}
+
+/** The response for one question's result. */
+function askResponse(r: AskResult, nowMs: number): Response {
+  const spentN = (mn: number) => mn / 1000;
+  switch (r.kind) {
+    case "answer":
+      return json({ answered: true, answer: r.answer, citations: r.citations, spentN: spentN(r.spentMn), cached: { embedding: r.embeddingCached } });
+    case "not_found":
+      return json({ answered: false, reason: "not found in your audio", citations: [], spentN: spentN(r.spentMn), cached: { embedding: r.embeddingCached } });
+    case "retrieved":
+      return json({ chunks: r.chunks, spentN: spentN(r.spentMn), cached: { embedding: r.embeddingCached } });
+    case "budget": {
+      const retryAfter = Math.max(1, Math.ceil((r.resetsAtMs - nowMs) / 1000));
+      return Response.json({ error: "budget exhausted", reason: r.reason, resetsAt: new Date(r.resetsAtMs).toISOString() }, { status: 429, headers: { "retry-after": String(retryAfter) } });
+    }
+    case "failed":
+      if (r.step === "ledger") return error(503, "ledger unavailable");
+      return error(502, r.step === "search" ? "search failed" : "model call failed", { step: r.step });
+  }
 }
 
 /**
@@ -192,6 +220,21 @@ export async function handleApi(req: Request, deps: ApiDeps): Promise<Response> 
   }
 
   if (pathname === "/v1/budget" && req.method === "GET") return json(await deps.budget());
+
+  if (pathname === "/v1/ask" && req.method === "POST") {
+    let body: unknown;
+    try {
+      body = await req.json();
+    } catch {
+      return error(400, "body must be JSON");
+    }
+    const parsed = parseAskBody(body, DEFAULT_ASK_CONFIG);
+    if (!parsed.ok) return error(400, parsed.error);
+    // The platform's ray id names the request in the ledger; colons would break the reservation id.
+    const requestId = (req.headers.get("cf-ray") ?? crypto.randomUUID()).replace(/[^A-Za-z0-9-]/g, "").slice(0, 64) || crypto.randomUUID();
+    const r = await deps.ask(tenant, requestId, parsed.value);
+    return askResponse(r, (deps.nowMs ?? Date.now)());
+  }
 
   return error(404, "not found");
 }
