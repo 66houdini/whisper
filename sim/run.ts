@@ -2,16 +2,16 @@
  * One simulated run: a seeded workload over several days, the real core admission and ingest logic,
  * emulated Cloudflare services, injected faults, and invariants checked against independent truth.
  */
-import { instanceIdFor, onIngestRequest, onQueueMessage, onReset, onRetry, onSweep, type AdmissionDeps } from "../src/core/admission";
-import { assembleWords, chunkTranscript, type ChunkManifest, type RetrievalChunk } from "../src/core/chunking";
+import { instanceIdFor, onIngestRequest, onQueueMessage, onReset, onRetry, onSweep, type AdmissionDeps, PASS_PAGE, SWEEP_PERIOD_MS } from "../src/core/admission";
+import { assembleWords, chunkTranscript, declaredAudio, type ChunkManifest, type RetrievalChunk } from "../src/core/chunking";
 import { DAY_MS, utcDay } from "../src/core/clock";
 import { CHUNKER_VERSION, vectorIdFor } from "../src/core/ids";
 import { DEFAULT_INGEST_CONFIG, reservationIdFor, runIngest, type IngestConfig, type IngestDeps } from "../src/core/ingest";
 import { transition, type Job } from "../src/core/job-state";
 import { LocalLedger } from "../src/core/ledger";
 import { DEFAULT_LEDGER_CONFIG, emptyLedger, poolBudgetMn, type LedgerState, type Ok } from "../src/core/ledger-math";
-import { estimateJobMn } from "../src/core/pricing";
-import type { JobStore, Ledger, VectorRecord, VectorStore } from "../src/core/ports";
+import { costMn, estimateJobMn } from "../src/core/pricing";
+import type { JobStore, Ledger, VectorRecord, VectorStore, ModelClient } from "../src/core/ports";
 import { mulberry32 } from "../src/core/prng";
 import { DEFAULT_SCHEDULER_CONFIG } from "../src/core/scheduler";
 import { LIMITS } from "../config/limits";
@@ -29,7 +29,7 @@ export type Policy = "sjf-aging" | "fifo" | "naive";
 /** Deliberate bugs, for proving the simulator can catch them. Test-only. */
 // "ledger-bypassed": admission and ingest talk to a ledger that records nothing (a miswired binding).
 // "unbatched-calls": the store and ledger adapters do one call per item instead of batching (and lists ignore page limits).
-export type PlantedBug = "unstable-vector-ids" | "reused-attempt-ids" | "ledger-bypassed" | "verify-lies" | "unbatched-calls";
+export type PlantedBug = "unstable-vector-ids" | "reused-attempt-ids" | "ledger-bypassed" | "verify-lies" | "unbatched-calls" | "audio-swapped" | "sweep-ignores-status";
 
 export interface RunOptions {
   seed: number;
@@ -150,6 +150,7 @@ export async function runSim(o: RunOptions): Promise<{ metrics: Metrics; violati
   const objects = metered(new MemoryObjectStore(), meter);
   const vectorsInner = new MemoryVectorStore(loop, (_id, writeNo) =>
     writeNo === 1 && faults.roll("vectorNeverVisible") ? null : faults.delayMs("vectorVisibilityMaxMs"),
+    { regressMs: () => (faults.roll("readRegress") ? Math.max(1, faults.delayMs("readRegressMaxMs")) : 0) },
   );
   // Small batch sizes on some seeds, so the second and later embed and upsert batches are exercised.
   const shape = rng.fork("shape");
@@ -186,9 +187,9 @@ export async function runSim(o: RunOptions): Promise<{ metrics: Metrics; violati
     return e;
   };
   const idCache = new Map<string, string[]>();
-  const expectedIds = (job: Pick<Job, "contentHash" | "manifest">) => {
-    let ids = idCache.get(job.contentHash);
-    if (!ids) idCache.set(job.contentHash, (ids = expectedFor(job).map((_, i) => vectorIdFor(job.contentHash, CHUNKER_VERSION, i))));
+  const expectedIds = (job: Pick<Job, "id" | "contentHash" | "manifest">) => {
+    let ids = idCache.get(job.id);
+    if (!ids) idCache.set(job.id, (ids = expectedFor(job).map((_, i) => vectorIdFor(job.id, CHUNKER_VERSION, i))));
     return ids;
   };
 
@@ -206,23 +207,25 @@ export async function runSim(o: RunOptions): Promise<{ metrics: Metrics; violati
       return vectorsInner.upsert(vs);
     },
     getByIds: async (ids: string[]) => {
-      if (o.plantBug === "verify-lies") return ids.map((id) => ({ id, values: [], metadata: { jobId: "", chunkIndex: 0, startSec: 0, endSec: 0, text: "" } }));
+      if (o.plantBug === "verify-lies") return ids.map((id) => ({ id, values: [], metadata: { jobId: "", apiKey: "", chunkIndex: 0, startSec: 0, endSec: 0, text: "" } }));
       return vectorsInner.getByIds(ids);
     },
+    // verify-lies also claims every write processed, so the planted bug is not hidden by the mutation check.
+    processedUpTo: async () => (o.plantBug === "verify-lies" ? { mutationId: null, atMs: Number.MAX_SAFE_INTEGER } : vectorsInner.processedUpTo()),
   };
   const checkReady = async (j: Job) => {
     const prev = await jobsInner.get(j.id);
     if (j.state === "ready" && prev?.state !== "ready") {
       // ready must mean searchable: every vector readable at this moment
       const ids = expectedIds(j);
-      const visible = await vectorsInner.getByIds(ids);
+      const visible = await vectorsInner.readable(ids);
       if (visible.length !== ids.length) violate("ready-implies-readable", `${j.id} marked ready with ${ids.length - visible.length} of ${ids.length} vectors not yet readable`);
     }
   };
   const jobs: JobStore = {
     get: async (id) => (await storeDelay(), jobsInner.get(id)),
     insert: async (j) => (await storeDelay(), jobsInner.insert(j)),
-    byContentHash: async (h) => (await storeDelay(), jobsInner.byContentHash(h)),
+    byContentHash: async (k, h) => (await storeDelay(), jobsInner.byContentHash(k, h)),
     listByState: async (st, limit, perKey) => (await storeDelay(), unbatched ? jobsInner.listByState(st) : jobsInner.listByState(st, limit, perKey)),
     getMany: async (ids) => (await storeDelay(), jobsInner.getMany(ids)),
     putIfMany: async (items) => {
@@ -251,8 +254,23 @@ export async function runSim(o: RunOptions): Promise<{ metrics: Metrics; violati
     },
   };
 
-  const models = metered(provider, meter, (m) => (m === "transcribe" ? 2 : 1)); // a transcription reads R2, then calls AI
+  // Every transcription is billed for the audio it is given. Pinned audio means that is the measured
+  // length the job reserved for; "audio-swapped" plants audio three times longer behind the first chunk
+  // of every job, as if it were replaced after admission and the checksum check were skipped.
+  const pinned: ModelClient = {
+    complete: (req) => provider.complete(req),
+    embed: (req) => provider.embed(req),
+    transcribe: async (req) => {
+      const swapped = o.plantBug === "audio-swapped" && req.chunk.index === 0;
+      const r = await provider.transcribe(swapped ? { ...req, measuredSec: req.measuredSec * 3 } : req);
+      const allowedMn = costMn(DEFAULT_INGEST_CONFIG.pricing, DEFAULT_INGEST_CONFIG.models.transcribe, { kind: "audio", seconds: req.measuredSec }) * 1.05;
+      if (checked && r.neurons * 1000 > allowedMn) violate("transcribe-within-measured", `${req.jobId} chunk ${req.chunk.index} billed ${r.neurons.toFixed(2)} N for ${req.measuredSec} s pinned`);
+      return r;
+    },
+  };
+  const models = metered(pinned, meter, (m) => (m === "transcribe" ? 2 : 1)); // a transcription reads R2, then calls AI
   const vectorsMetered = metered(vectors, meter, (m, a) => {
+    if (m === "processedUpTo") return 1; // one describe() call
     const n = (a[0] as unknown[]).length;
     if (m === "upsert") return Math.max(1, Math.ceil(n / UPSERT_BATCH));
     return unbatched ? n : Math.max(1, Math.ceil(n / GETBYIDS_BATCH));
@@ -272,6 +290,11 @@ export async function runSim(o: RunOptions): Promise<{ metrics: Metrics; violati
     clock: loop,
     scheduler: { ...DEFAULT_SCHEDULER_CONFIG, policy: o.policy === "fifo" ? "fifo" : "sjf-aging" },
     startWorkflows,
+    // One page per call, as the port says; "sweep-ignores-status" plants a sweep that never sees an ended instance.
+    instanceStatus: async (ids) => {
+      meter.add(1);
+      return ids.map((id) => (o.plantBug === "sweep-ignores-status" ? "running" : wf.status(id)));
+    },
     enqueue: (jobId) => queue.send({ jobId }),
   };
   /** The same admission, as seen by a consumer or cron that can die before any of its writes. */
@@ -315,7 +338,7 @@ export async function runSim(o: RunOptions): Promise<{ metrics: Metrics; violati
   const submitted = new Set<string>();
   for (const u of uploads) {
     loop.at(u.atMs, `upload ${u.manifest.contentHash.slice(0, 8)}${u.duplicate ? " (dup)" : ""}`, () => meter.run("upload", async () => {
-      const r = await onIngestRequest({ apiKey: u.apiKey, manifest: u.manifest }, { ...admission, pricing: DEFAULT_INGEST_CONFIG.pricing, models: DEFAULT_INGEST_CONFIG.models });
+      const r = await onIngestRequest({ apiKey: u.apiKey, manifest: u.manifest, chunkAudio: declaredAudio(u.manifest) }, { ...admission, pricing: DEFAULT_INGEST_CONFIG.pricing, models: DEFAULT_INGEST_CONFIG.models });
       if (!r.ok) violate("upload-accepted", `valid upload refused: ${r.error}`);
       else submitted.add(r.jobId);
     }));
@@ -348,6 +371,20 @@ export async function runSim(o: RunOptions): Promise<{ metrics: Metrics; violati
       }
     }
   };
+  // A job whose instance ended must leave "running" within one sweep of each page, plus an hour of slack.
+  const stranded = new Set<string>();
+  const checkStranded = async () => {
+    const running = await jobs.listByState(["running"]);
+    const boundMs = SWEEP_PERIOD_MS * Math.max(1, Math.ceil(running.length / PASS_PAGE)) + 3_600_000;
+    for (const j of running) {
+      const inst = wf.instances.get(instanceIdFor(j));
+      if (!inst || inst.endedAtMs === undefined || stranded.has(j.id)) continue;
+      if (loop.nowMs() - inst.endedAtMs > boundMs) {
+        stranded.add(j.id);
+        violate("no-stranded-running", `${j.id} still running ${Math.round((loop.nowMs() - inst.endedAtMs) / 60_000)} min after instance ${instanceIdFor(j)} ended ${inst.status}`);
+      }
+    }
+  };
   const survive = async (f: () => Promise<unknown>) => {
     try {
       await f();
@@ -359,6 +396,7 @@ export async function runSim(o: RunOptions): Promise<{ metrics: Metrics; violati
     loop.at(t, "cron sweep", () => meter.run("cron sweep", async () => {
       await ledger.expireAttempts();
       if (admitted) await survive(() => onSweep(crashy));
+      if (admitted) await checkStranded();
       await retryFailed();
       sampleLedger();
     }));
@@ -414,7 +452,8 @@ export async function runSim(o: RunOptions): Promise<{ metrics: Metrics; violati
     if (!job || !new Set(expectedIds(job)).has(v.id)) violate("no-orphan-vectors", `vector ${v.id} belongs to no job's expected set`);
   }
   for (const id of submitted) if (!known.has(id)) violate("no-lost-jobs", `accepted upload ${id} has no job`);
-  for (const [id, inst] of wf.instances) if (inst.status === "errored") violate("instance-errored", `${id}: ${inst.error}`);
+  // An instance the platform killed is expected (the sweep fails its job); any other error is a bug.
+  for (const [id, inst] of wf.instances) if (inst.status === "errored" && !inst.killed) violate("instance-errored", `${id}: ${inst.error}`);
   if (localLedger) {
     for (const job of allJobs) {
       if (job.state !== "ready" && job.state !== "failed" && job.state !== "rejected") continue;
@@ -507,5 +546,6 @@ function crashingAdmission(a: AdmissionDeps, faults: Faults): AdmissionDeps {
       snapshot: () => a.ledger.snapshot(),
     },
     startWorkflows: async (items) => (maybe("start"), a.startWorkflows(items)),
+    instanceStatus: (ids) => a.instanceStatus(ids),
   };
 }

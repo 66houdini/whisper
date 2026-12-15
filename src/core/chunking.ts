@@ -5,7 +5,7 @@
  * validates the manifest the client sends. Adjacent chunks overlap by a few seconds so no word is
  * cut in half; assembly then keeps each word heard in an overlap exactly once.
  */
-import { isContentHash } from "./ids";
+import { isContentHash, sha256Hex } from "./ids";
 
 export interface AudioChunk {
   index: number;
@@ -56,6 +56,33 @@ export function validateManifest(m: ChunkManifest): { ok: true } | { ok: false; 
 }
 
 /** How the upload CLI pre-splits audio: 120 s chunks overlapping by 2 s, the last one shorter. */
+/**
+ * What the server knows about one uploaded chunk (M5): the SHA-256 R2 verified on upload, and the
+ * length measured from its MP3 frames. Pinned to the job when it is created; every cost uses
+ * measuredSec, and transcription refuses audio whose checksum no longer matches.
+ */
+export interface ChunkAudio {
+  sha256: string;
+  measuredSec: number;
+}
+
+/** How far a chunk's declared length may be from its measured one: MP3 frames are 26-72 ms, encoder priming ~70 ms. */
+export const DURATION_TOLERANCE_SEC = 0.25;
+
+/** Declared lengths must match measured ones within the tolerance, one measurement per chunk. */
+export function checkMeasured(manifest: ChunkManifest, audio: readonly ChunkAudio[]): { ok: true } | { ok: false; error: string; measured: number[] } {
+  const measured = audio.map((a) => a.measuredSec);
+  if (audio.length !== manifest.chunks.length) return { ok: false, error: `expected ${manifest.chunks.length} measured chunks, got ${audio.length}`, measured };
+  const off = manifest.chunks.filter((c, i) => !(Math.abs(c.durationSec - audio[i]!.measuredSec) <= DURATION_TOLERANCE_SEC)).map((c) => c.index);
+  if (off.length) return { ok: false, error: `declared durationSec differs from the measured audio by more than ${DURATION_TOLERANCE_SEC} s for chunk(s) ${off.join(", ")}`, measured };
+  return { ok: true };
+}
+
+/** Test and simulator stand-in: chunks measured exactly as declared, with a stable checksum per chunk. */
+export function declaredAudio(manifest: ChunkManifest): ChunkAudio[] {
+  return manifest.chunks.map((c) => ({ sha256: sha256Hex(`${manifest.contentHash}|${c.index}`), measuredSec: c.durationSec }));
+}
+
 export const CHUNK_SEC = 120;
 export const OVERLAP_SEC = 2;
 

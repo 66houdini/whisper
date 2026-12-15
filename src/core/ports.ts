@@ -28,7 +28,12 @@ export class ModelError extends Error {
 
 export interface ModelClient {
   /** Words are relative to the chunk's start; the caller offsets them. */
-  transcribe(req: { jobId: string; audioKey: string; chunk: AudioChunk }): Promise<{ words: Word[]; neurons: number }>;
+  /**
+   * audioSha256 is the checksum pinned to the job: the client must refuse (FatalError) audio whose
+   * stored checksum differs, before any model call. measuredSec prices the call when the provider
+   * reports no usage.
+   */
+  transcribe(req: { jobId: string; audioKey: string; audioSha256: string; chunk: AudioChunk; measuredSec: number }): Promise<{ words: Word[]; neurons: number }>;
   complete(req: { jobId: string; system: string; user: string; maxTokens: number }): Promise<{ text: string; inputTokens: number; outputTokens: number; neurons: number }>;
   embed(req: { jobId: string; texts: string[] }): Promise<{ vectors: number[][]; inputTokens: number }>;
 }
@@ -36,13 +41,22 @@ export interface ModelClient {
 export interface VectorRecord {
   id: string;
   values: number[];
-  metadata: { jobId: string; chunkIndex: number; startSec: number; endSec: number; text: string };
+  metadata: { jobId: string; apiKey: string; chunkIndex: number; startSec: number; endSec: number; text: string };
 }
 
 /** Writes may become visible to reads only after a delay, as in Vectorize. */
+/** How far the index has processed writes: describe().processedUpToMutation / processedUpToDatetime. */
+export interface ProcessedUpTo {
+  mutationId: string | null;
+  atMs: number | null;
+}
+
 export interface VectorStore {
-  upsert(vectors: VectorRecord[]): Promise<void>;
+  /** The mutation id of the (last) write; null if the store reports none. */
+  upsert(vectors: VectorRecord[]): Promise<{ mutationId: string | null }>;
   getByIds(ids: string[]): Promise<VectorRecord[]>;
+  /** May go backwards between reads (measured M5): read it as a lower bound, never as a promise. */
+  processedUpTo(): Promise<ProcessedUpTo>;
 }
 
 export interface ObjectStore {
@@ -64,7 +78,8 @@ export interface JobStore {
   getMany(ids: string[]): Promise<Job[]>;
   /** Writes the job only if no job with its id exists. Returns whether it was written. */
   insert(job: Job): Promise<boolean>;
-  byContentHash(hash: string): Promise<Job | null>;
+  /** The key's job for this audio, if any: deduplication is per key. */
+  byContentHash(apiKey: string, hash: string): Promise<Job | null>;
   /**
    * Ordered by enqueuedAtMs, then id; at most `limit` jobs when given. With `perKey`, also includes each
    * API key's oldest `perKey` jobs, so one tenant's backlog cannot hide another tenant's jobs.

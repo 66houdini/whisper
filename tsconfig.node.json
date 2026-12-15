@@ -15,11 +15,14 @@
     "test",
     "sim",
     "config",
+    "scripts",
     "src/core",
     "src/adapters",
-    "vitest.config.ts"
+    "vitest.config.ts",
+    "vitest.concurrency.config.ts"
   ],
   "exclude": [
-    "test/integration/worker.ts"
+    "test/integration/worker.ts",
+    "test/concurrency/worker.ts"
   ]
 }

@@ -24,7 +24,7 @@
   // 00:00 UTC: the daily allocation resets, reconsider waiting jobs. Every 15 minutes: the sweep.
   "triggers": { "crons": ["0 0 * * *", "*/15 * * * *"] },
   // PROBES enables the M4 measurement probe. Measured 2026-12-11 (docs/m4-measurements.md); off.
-  "vars": { "PROBES": "0" },
+  "vars": { "PROBES": "0", "CONCURRENCY_TEST": "0" },
   "observability": { "enabled": true }
   // API_KEYS is a secret: wrangler secret put API_KEYS  (JSON { "<name>": "<token>" })
 }

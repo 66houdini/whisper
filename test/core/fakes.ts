@@ -36,10 +36,13 @@ export class ScriptedModels implements ModelClient {
     }
   }
 
-  async transcribe(req: { jobId: string; audioKey: string; chunk: AudioChunk }) {
+  readonly transcribeRequests: { audioKey: string; audioSha256: string; measuredSec: number }[] = [];
+
+  async transcribe(req: { jobId: string; audioKey: string; audioSha256: string; chunk: AudioChunk; measuredSec: number }) {
     this.calls.push({ kind: "transcribe", jobId: req.jobId, detail: `chunk ${req.chunk.index}` });
+    this.transcribeRequests.push({ audioKey: req.audioKey, audioSha256: req.audioSha256, measuredSec: req.measuredSec });
     this.maybeFail("transcribe", `chunk ${req.chunk.index}`);
-    return { words: fakeWords(req.chunk), neurons: (req.chunk.durationSec * 46.63) / 60 };
+    return { words: fakeWords(req.chunk), neurons: (req.measuredSec * 46.63) / 60 };
   }
 
   async complete(req: { jobId: string; system: string; user: string; maxTokens: number }) {

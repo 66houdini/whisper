@@ -12,7 +12,7 @@
  */
 import { assembleWords, chunkTranscript, type RetrievalChunk, type Word } from "./chunking";
 import { nextUtcResetMs, type Clock } from "./clock";
-import { CHUNKER_VERSION, attemptIdFor, vectorIdFor } from "./ids";
+import { CHUNKER_VERSION, attemptIdFor, audioKeyFor, vectorIdFor } from "./ids";
 import { transition, type Job } from "./job-state";
 import { DEFAULT_PRICING, costMn, toMilliNeurons, type PricingTable } from "./pricing";
 import {
@@ -27,6 +27,7 @@ import {
   type StepRunner,
   type VectorRecord,
   type VectorStore,
+  type ProcessedUpTo,
 } from "./ports";
 
 export interface IngestConfig {
@@ -204,6 +205,32 @@ const tokenBound = (text: string, overhead: number) => utf8.encode(text).length 
 
 // ---------- the pipeline ----------
 
+/** The upsert step's checkpoint (M5). Before M5 it was the record count alone. */
+export interface WrittenBatch {
+  count: number;
+  mutationId: string | null;
+  writtenAtMs: number | null;
+}
+const LEGACY_BATCH = { mutationId: null, writtenAtMs: null };
+
+/** How long verify waits for the index to name a batch's own mutation before accepting a later processed time. */
+export const MUTATION_FALLBACK_MS = 15 * 60_000;
+
+/**
+ * Whether the index has processed a write. Mutation ids are random (measured M5), so they cannot be
+ * compared, and only the batch's own id proves it processed: a processed time after this upsert
+ * returned can belong to another job's earlier write, processed while this one is still queued.
+ * Because batches are processed together and not every id is named, a processed time at or after the
+ * upsert returned is accepted as a fallback once MUTATION_FALLBACK_MS has passed; that fallback can pass
+ * early, and the caller still requires every vector to read back. describe() reads can go backwards.
+ */
+export function mutationReached(mine: { mutationId: string | null; writtenAtMs: number | null }, seen: ProcessedUpTo, nowMs: number): boolean {
+  if (mine.mutationId === null && mine.writtenAtMs === null) return true;
+  if (mine.mutationId !== null && seen.mutationId === mine.mutationId) return true;
+  if (mine.writtenAtMs === null || nowMs - mine.writtenAtMs < MUTATION_FALLBACK_MS) return false;
+  return seen.atMs !== null && seen.atMs >= mine.writtenAtMs;
+}
+
 export async function runIngest(jobId: string, runNo: number, step: StepRunner, deps: IngestDeps): Promise<IngestOutcome> {
   const { jobs, objects, vectors, ledger, models, clock, config } = deps;
   const keys = objectKeys(config);
@@ -243,9 +270,11 @@ export async function runIngest(jobId: string, runNo: number, step: StepRunner, 
         const key = keys.segment(job.id, chunk.index);
         const stored = await readJson(objects, key, isWords);
         if (stored) return { done: true, value: stored.length };
-        const estimate = costMn(pricing, config.models.transcribe, { kind: "audio", seconds: chunk.durationSec });
+        const audio = job.chunkAudio[chunk.index];
+        if (!audio) throw new FatalError(`no pinned audio for chunk ${chunk.index}`);
+        const estimate = costMn(pricing, config.models.transcribe, { kind: "audio", seconds: audio.measuredSec });
         return charged(deps, job, reservationId, name, config.models.transcribe, estimate, async () => {
-          const r = await models.transcribe({ jobId: job.id, audioKey: `audio/${job.contentHash}/${chunk.index}`, chunk });
+          const r = await models.transcribe({ jobId: job.id, audioKey: audioKeyFor(job.apiKey, job.contentHash, chunk.index), audioSha256: audio.sha256, chunk, measuredSec: audio.measuredSec });
           const abs = r.words.map((w) => ({ word: w.word, start: w.start + chunk.startSec, end: w.end + chunk.startSec }));
           await objects.put(key, JSON.stringify(abs));
           return { value: abs.length, actualMn: toMilliNeurons(r.neurons) };
@@ -317,9 +346,9 @@ export async function runIngest(jobId: string, runNo: number, step: StepRunner, 
         if (!values) throw new FatalError(`no embedding stored for chunk ${i}`);
         const c = chunks[i]!;
         out.push({
-          id: vectorIdFor(job.contentHash, CHUNKER_VERSION, i),
+          id: vectorIdFor(job.id, CHUNKER_VERSION, i),
           values,
-          metadata: { jobId: job.id, chunkIndex: i, startSec: c.startSec, endSec: c.endSec, text: c.text },
+          metadata: { jobId: job.id, apiKey: job.apiKey, chunkIndex: i, startSec: c.startSec, endSec: c.endSec, text: c.text },
         });
       }
       return out;
@@ -327,18 +356,21 @@ export async function runIngest(jobId: string, runNo: number, step: StepRunner, 
 
     const upsertBatches = Math.ceil(chunkCount / config.upsertBatch);
     for (let b = 0; b < upsertBatches; b++) {
-      await step.do(`upsert:${b}`, async () => {
+      const written = await step.do(`upsert:${b}`, async (): Promise<WrittenBatch> => {
         const recs = await records(b * config.upsertBatch, (b + 1) * config.upsertBatch);
-        await vectors.upsert(recs);
-        return recs.length;
+        const { mutationId } = await vectors.upsert(recs);
+        return { count: recs.length, mutationId, writtenAtMs: clock.nowMs() };
       });
-      // Vectorize writes become visible asynchronously: wait for them rather than assume read-your-writes.
+      // Vectorize writes become visible asynchronously: wait for them rather than assume read-your-writes,
+      // and for the index to report this batch processed, since a read can come from a replica that is behind.
       await step.do(`verify:${b}`, async () => {
         const ids = Array.from({ length: Math.min(config.upsertBatch, chunkCount - b * config.upsertBatch) }, (_, k) =>
-          vectorIdFor(job.contentHash, CHUNKER_VERSION, b * config.upsertBatch + k),
+          vectorIdFor(job.id, CHUNKER_VERSION, b * config.upsertBatch + k),
         );
         const got = await vectors.getByIds(ids);
         if (got.length < ids.length) throw new RetryableError(`${ids.length - got.length} of ${ids.length} vectors not visible yet`);
+        const mine = typeof written === "number" ? LEGACY_BATCH : written;
+        if (!mutationReached(mine, await vectors.processedUpTo(), clock.nowMs())) throw new RetryableError(`the index has not processed mutation ${mine.mutationId} yet`);
         return got.length;
       });
     }

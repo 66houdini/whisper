@@ -33,6 +33,14 @@ export class LocalLedger implements Ledger {
     this.state = initial ? structuredClone(initial) : emptyLedger(utcDay(clock.nowMs()));
   }
 
+  /**
+   * The live state, not a copy: for diffing by reference (diffLedgerByRef). Operations replace
+   * records rather than change them, so a state returned here never changes afterwards. Do not mutate.
+   */
+  current(): Readonly<LedgerState> {
+    return this.state;
+  }
+
   /** A copy of the whole state, for persisting. */
   exportState(): LedgerState {
     return structuredClone(this.state);

@@ -1,7 +1,8 @@
 /**
  * The public HTTP API (M4). Translates requests into core calls; all policy lives in core.
  *
- *   PUT  /v1/audio/:contentHash/:index   one pre-split chunk; R2 checks it against x-chunk-sha256
+ *   PUT  /v1/audio/:contentHash/:index   one pre-split MP3 chunk, stored under the caller's key with its
+ *                                        measured length; checked against x-chunk-sha256 here and by R2
  *   POST /v1/ingest                      { manifest } once every chunk is uploaded
  *   GET  /v1/jobs/:id                    job state
  *   POST /v1/jobs/:id/retry              start a new run of a failed job
@@ -10,8 +11,9 @@
  * Every request needs `Authorization: Bearer <token>`; the key's name is the tenant for quotas.
  */
 import { onIngestRequest, onRetry, type AdmissionDeps } from "../core/admission";
-import { MAX_CHUNKS, validateManifest, type ChunkManifest } from "../core/chunking";
-import { isContentHash, jobIdFor } from "../core/ids";
+import { MAX_CHUNKS, checkMeasured, validateManifest, type ChunkAudio, type ChunkManifest } from "../core/chunking";
+import { measureMp3 } from "../core/mp3";
+import { KEY_NAME, audioKeyFor, isContentHash, jobIdFor } from "../core/ids";
 import { DEFAULT_INGEST_CONFIG } from "../core/ingest";
 import type { R2Like } from "./bindings";
 import type { LedgerSummary } from "./ledger-store";
@@ -65,16 +67,47 @@ function isManifestShaped(x: unknown): x is ChunkManifest {
   );
 }
 
-async function listChunkIndices(bucket: R2Like, contentHash: string): Promise<Set<number>> {
-  const prefix = `audio/${contentHash}/`;
-  const out = new Set<number>();
-  let cursor: string | undefined;
-  do {
-    const page = await bucket.list(cursor ? { prefix, cursor } : { prefix });
-    for (const o of page.objects) out.add(Number(o.key.slice(prefix.length)));
-    cursor = page.truncated ? page.cursor : undefined;
-  } while (cursor);
-  return out;
+/**
+ * Parses the API_KEYS secret: JSON { "<key name>": "<token>" }. Names outside KEY_NAME, or tokens
+ * that are not strings, are left out and reported, so one bad entry disables only itself.
+ */
+export function parseApiKeys(raw: string): { keys: Record<string, string>; rejected: string[] } {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return { keys: {}, rejected: [] };
+  }
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return { keys: {}, rejected: [] };
+  const keys: Record<string, string> = {};
+  const rejected: string[] = [];
+  for (const [name, token] of Object.entries(parsed)) {
+    if (KEY_NAME.test(name) && typeof token === "string" && token.length > 0) keys[name] = token;
+    else rejected.push(name);
+  }
+  return { keys, rejected };
+}
+
+/**
+ * What the server recorded for each uploaded chunk of a manifest: one head per chunk (at most 40).
+ * A chunk is missing if it was never uploaded, or was stored without a measured length.
+ */
+async function storedChunks(bucket: R2Like, apiKey: string, manifest: ChunkManifest): Promise<{ audio: ChunkAudio[]; missing: number[] }> {
+  const audio: ChunkAudio[] = [];
+  const missing: number[] = [];
+  for (const c of manifest.chunks) {
+    const info = await bucket.head(audioKeyFor(apiKey, manifest.contentHash, c.index));
+    const sha256 = info?.customMetadata?.["sha256"];
+    const measuredSec = Number(info?.customMetadata?.["durationSec"]);
+    if (!sha256 || !(measuredSec > 0)) missing.push(c.index);
+    else audio.push({ sha256, measuredSec });
+  }
+  return { audio, missing };
+}
+
+async function sha256Hex(bytes: Uint8Array<ArrayBuffer>): Promise<string> {
+  const d = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+  return Array.from(d, (x) => x.toString(16).padStart(2, "0")).join("");
 }
 
 export async function handleApi(req: Request, deps: ApiDeps): Promise<Response> {
@@ -93,16 +126,21 @@ export async function handleApi(req: Request, deps: ApiDeps): Promise<Response> 
     if (!/^[0-9a-f]{64}$/.test(sha256)) return error(400, "x-chunk-sha256 header (hex SHA-256 of the chunk) is required");
     const length = Number(req.headers.get("content-length"));
     if (!(length > 0) || length > MAX_CHUNK_BYTES) return error(400, `content-length must be 1..${MAX_CHUNK_BYTES} bytes`);
-    if (!req.body) return error(400, "empty body");
-    // The audio of a job that exists is fixed unless that job failed (a retry may follow a re-upload).
-    const existing = await jobs.get(jobIdFor(hash));
-    if (existing && existing.state !== "failed") return error(409, "this audio belongs to a job that has not failed; it cannot be replaced");
+    // A job's audio is pinned when the job is created, in every state: a retry uses the same audio.
+    if (await jobs.get(jobIdFor(tenant, hash))) return error(409, "this audio belongs to an existing job and cannot be replaced");
+    const bytes = new Uint8Array(await req.arrayBuffer());
+    if (bytes.length !== length) return error(400, "body length does not match content-length");
+    // Checked here as well as by R2, so a mismatch never reaches storage.
+    if ((await sha256Hex(bytes)) !== sha256) return error(400, "chunk does not match x-chunk-sha256");
+    const mp3 = measureMp3(bytes);
+    if (!mp3.ok) return error(400, `not an MP3 this service can measure: ${mp3.error}`);
+    const key = audioKeyFor(tenant, hash, index);
     try {
-      await deps.bucket.put(`audio/${hash}/${index}`, req.body, { sha256 });
+      await deps.bucket.put(key, bytes, { sha256, customMetadata: { durationSec: String(mp3.seconds), sha256 } });
     } catch {
-      return error(400, "chunk rejected by storage (most often: it does not match x-chunk-sha256)");
+      return error(400, "chunk rejected by storage");
     }
-    return json({ stored: `audio/${hash}/${index}` }, 201);
+    return json({ stored: key, measuredSec: mp3.seconds }, 201);
   }
 
   if (pathname === "/v1/ingest" && req.method === "POST") {
@@ -115,10 +153,11 @@ export async function handleApi(req: Request, deps: ApiDeps): Promise<Response> 
     if (!isManifestShaped(manifest)) return error(400, "manifest must be { contentHash, totalSec, chunks: [{ index, startSec, durationSec }] }");
     const v = validateManifest(manifest);
     if (!v.ok) return error(400, v.error);
-    const present = await listChunkIndices(deps.bucket, manifest.contentHash);
-    const missing = manifest.chunks.map((c) => c.index).filter((i) => !present.has(i));
+    const { audio, missing } = await storedChunks(deps.bucket, tenant, manifest);
     if (missing.length) return error(409, "upload every chunk before starting ingestion", { missing });
-    const r = await onIngestRequest({ apiKey: tenant, manifest }, { ...deps.admission, pricing: DEFAULT_INGEST_CONFIG.pricing, models: DEFAULT_INGEST_CONFIG.models });
+    const measured = checkMeasured(manifest, audio);
+    if (!measured.ok) return error(400, measured.error, { measured: measured.measured });
+    const r = await onIngestRequest({ apiKey: tenant, manifest, chunkAudio: audio }, { ...deps.admission, pricing: DEFAULT_INGEST_CONFIG.pricing, models: DEFAULT_INGEST_CONFIG.models });
     if (!r.ok) return error(400, r.error);
     const job = await jobs.get(r.jobId);
     return json({ jobId: r.jobId, existing: r.existing, estimateNeurons: (job?.estimateMn ?? 0) / 1000 }, 202);

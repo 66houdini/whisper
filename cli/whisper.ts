@@ -1,5 +1,5 @@
 /**
- * Upload CLI (M4). Needs ffmpeg and ffprobe on PATH.
+ * Upload CLI (M4; measured chunk lengths in M5). Needs ffmpeg and ffprobe on PATH.
  *
  *   pnpm cli ingest <audio-file>     split, upload and start ingestion
  *   pnpm cli status <jobId> [--watch]
@@ -14,7 +14,7 @@ import { createHash } from "node:crypto";
 import { createReadStream, existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { planChunks, type ChunkManifest } from "../src/core/chunking";
+import { planChunks, validateManifest, type AudioChunk, type ChunkManifest } from "../src/core/chunking";
 
 export interface ApiTarget {
   url: string;
@@ -45,7 +45,12 @@ async function expectOk(res: Response, what: string): Promise<unknown> {
   return body;
 }
 
-/** Splits a file into the server's chunk plan, uploads each chunk, then starts ingestion. */
+/**
+ * Splits a file into the server's chunk plan, uploads each chunk, then starts ingestion.
+ * Each chunk keeps its planned start but declares the length ffprobe reads from the encoded chunk:
+ * the server measures every upload and refuses a declared length more than 0.25 s off (M5). The
+ * total is where the last chunk ends, so the manifest's chunks still meet it exactly.
+ */
 export async function ingestFile(
   path: string,
   api: ApiTarget,
@@ -54,16 +59,17 @@ export async function ingestFile(
 ): Promise<{ jobId: string; existing: boolean; estimateNeurons: number }> {
   const totalSec = probeSeconds(path);
   const contentHash = await sha256File(path);
-  const chunks = planChunks(totalSec);
-  const manifest: ChunkManifest = { contentHash, totalSec, chunks };
+  const planned = planChunks(totalSec);
+  const chunks: AudioChunk[] = [];
   const auth = { authorization: `Bearer ${api.token}` };
-  log(`${path}: ${totalSec.toFixed(1)} s, ${chunks.length} chunk(s), content ${contentHash.slice(0, 12)}`);
+  log(`${path}: ${totalSec.toFixed(1)} s, ${planned.length} chunk(s), content ${contentHash.slice(0, 12)}`);
 
   const dir = mkdtempSync(join(tmpdir(), "whisper-cli-"));
   try {
-    for (const c of chunks) {
+    for (const c of planned) {
       const out = join(dir, `${c.index}.mp3`);
       execFileSync("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", "-ss", String(c.startSec), "-t", String(c.durationSec), "-i", path, "-ac", "1", "-ar", "16000", "-b:a", "32k", out]);
+      chunks.push({ index: c.index, startSec: c.startSec, durationSec: probeSeconds(out) });
       const bytes = readFileSync(out);
       const res = await fetchImpl(`${api.url}/v1/audio/${contentHash}/${c.index}`, {
         method: "PUT",
@@ -71,12 +77,16 @@ export async function ingestFile(
         body: bytes,
       });
       await expectOk(res, `upload of chunk ${c.index}`);
-      log(`  uploaded chunk ${c.index + 1}/${chunks.length} (${(bytes.length / 1024).toFixed(0)} KB)`);
+      log(`  uploaded chunk ${c.index + 1}/${planned.length} (${(bytes.length / 1024).toFixed(0)} KB)`);
     }
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
 
+  const last = chunks[chunks.length - 1]!;
+  const manifest: ChunkManifest = { contentHash, totalSec: Math.round((last.startSec + last.durationSec) * 100) / 100, chunks };
+  const valid = validateManifest(manifest);
+  if (!valid.ok) throw new Error(`the encoded chunks do not form a valid manifest: ${valid.error}`);
   const res = await fetchImpl(`${api.url}/v1/ingest`, { method: "POST", headers: { ...auth, "content-type": "application/json" }, body: JSON.stringify({ manifest }) });
   return (await expectOk(res, "starting ingestion")) as { jobId: string; existing: boolean; estimateNeurons: number };
 }

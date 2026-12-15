@@ -78,13 +78,16 @@ export class WorkersAiModelClient implements ModelClient {
     }
   }
 
-  async transcribe(req: { jobId: string; audioKey: string; chunk: AudioChunk }): Promise<{ words: Word[]; neurons: number }> {
+  async transcribe(req: { jobId: string; audioKey: string; audioSha256: string; chunk: AudioChunk; measuredSec: number }): Promise<{ words: Word[]; neurons: number }> {
     const obj = await this.audio.get(req.audioKey);
     if (!obj) throw new FatalError(`audio chunk missing at ${req.audioKey}`);
+    // The audio must still be what the job was admitted and budgeted for (M5): refuse before spending.
+    const stored = obj.customMetadata?.["sha256"] ?? "";
+    if (!req.audioSha256 || stored !== req.audioSha256) throw new FatalError(`audio at ${req.audioKey} does not match the checksum pinned to the job`);
     const raw = await this.call(this.models.transcribe, { audio: toBase64(await obj.arrayBuffer()) });
     const words = readWords(raw);
     const reported = isObj(raw) && isObj(raw["usage"]) ? num(raw["usage"]["neurons"]) : undefined;
-    const neurons = reported ?? costMn(this.pricing, this.models.transcribe, { kind: "audio", seconds: req.chunk.durationSec }) / 1000;
+    const neurons = reported ?? costMn(this.pricing, this.models.transcribe, { kind: "audio", seconds: req.measuredSec }) / 1000;
     return { words, neurons };
   }
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { NO_FAULTS } from "../../sim/faults";
+import { DEFAULT_FAULTS, NO_FAULTS } from "../../sim/faults";
 import { DEFAULT_RUN, runSim, type PlantedBug } from "../../sim/run";
 
 describe("runSim", () => {
@@ -22,6 +22,21 @@ describe("runSim", () => {
       }
     }
   });
+
+  it("instances the platform kills (1% per step) never leave a job stranded as running", async () => {
+    for (let seed = 1; seed <= 2; seed++) {
+      const r = await runSim({ ...DEFAULT_RUN, seed, faults: { ...DEFAULT_FAULTS, instanceKilled: 0.01 } });
+      expect(r.metrics.faultsFired["instanceKilled"] ?? 0, `seed ${seed}`).toBeGreaterThan(0);
+      // A job killed four times in a row is an unrecovered failure the user sees; never one left running.
+      expect(r.violations.filter((v) => v.invariant !== "unrecovered-failure"), `seed ${seed}`).toEqual([]);
+    }
+  }, 120_000);
+
+  it("reads that go backwards (20% of vector reads) never let a job be marked ready unreadable or written twice", async () => {
+    const r = await runSim({ ...DEFAULT_RUN, seed: 3, faults: { ...DEFAULT_FAULTS, readRegress: 0.2 } });
+    expect(r.metrics.faultsFired["readRegress"] ?? 0).toBeGreaterThan(0);
+    expect(r.violations).toEqual([]);
+  }, 120_000);
 
   it("is deterministic: the same seed gives identical metrics and trace", async () => {
     const a = await runSim({ ...DEFAULT_RUN, seed: 7, trace: true });
@@ -46,6 +61,8 @@ describe("planted bugs are caught", () => {
     ["ledger-bypassed", ["admitted-before-spend", "no-provider-refusals"]],
     ["verify-lies", ["ready-implies-readable"]],
     ["unbatched-calls", ["calls-per-invocation"]],
+    ["audio-swapped", ["transcribe-within-measured"]],
+    ["sweep-ignores-status", ["no-stranded-running"]],
   ];
   for (const [bug, invariants] of cases) {
     it(`${bug} is found within 50 seeds`, async () => {

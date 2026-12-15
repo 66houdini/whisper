@@ -1,7 +1,7 @@
 /** In-memory port implementations, shared by core tests and the simulator. */
 import type { Clock } from "../src/core/clock";
 import type { Job, JobState } from "../src/core/job-state";
-import type { JobStore, ObjectStore, VectorRecord, VectorStore } from "../src/core/ports";
+import type { JobStore, ObjectStore, VectorRecord, VectorStore, ProcessedUpTo } from "../src/core/ports";
 
 export class MemoryJobStore implements JobStore {
   private readonly jobs = new Map<string, Job>();
@@ -36,8 +36,8 @@ export class MemoryJobStore implements JobStore {
     this.jobs.set(job.id, structuredClone(job));
     return true;
   }
-  async byContentHash(hash: string): Promise<Job | null> {
-    for (const j of this.jobs.values()) if (j.contentHash === hash) return structuredClone(j);
+  async byContentHash(apiKey: string, hash: string): Promise<Job | null> {
+    for (const j of this.jobs.values()) if (j.apiKey === apiKey && j.contentHash === hash) return structuredClone(j);
     return null;
   }
   async listByState(states: readonly JobState[], limit?: number, perKey?: number): Promise<Job[]> {
@@ -80,17 +80,31 @@ export class MemoryObjectStore implements ObjectStore {
  * `visibilityDelayMs(id, writeNo)` returns the delay for the n-th write of an id (1-based), or null for a
  * write that never becomes visible.
  */
+export interface MemoryVectorOptions {
+  /** Extra time before a mutation counts as processed, after its vectors are visible. */
+  processingDelayMs?: number;
+  /** Per read: how long a vector already read reads as missing again, or 0 (the readRegress fault). */
+  regressMs?: () => number;
+}
+
 export class MemoryVectorStore implements VectorStore {
   private readonly records = new Map<string, { record: VectorRecord; visibleAtMs: number }>();
   private readonly writes = new Map<string, number>();
+  /** In write order; processedAtMs never decreases along the list (in-order processing). */
+  private readonly mutations: { id: string; processedAtMs: number }[] = [];
+  private readonly everRead = new Set<string>();
+  private readonly hiddenUntil = new Map<string, number>();
   upserts = 0;
 
   constructor(
     private readonly clock: Clock,
     private readonly visibilityDelayMs: (id: string, writeNo: number) => number | null = () => 0,
+    private readonly opts: MemoryVectorOptions = {},
   ) {}
 
-  async upsert(vectors: VectorRecord[]): Promise<void> {
+  async upsert(vectors: VectorRecord[]): Promise<{ mutationId: string | null }> {
+    const now = this.clock.nowMs();
+    let processedAtMs = now + (this.opts.processingDelayMs ?? 0);
     for (const v of vectors) {
       this.upserts++;
       const prior = this.records.get(v.id);
@@ -99,15 +113,45 @@ export class MemoryVectorStore implements VectorStore {
       const delay = this.visibilityDelayMs(v.id, writeNo);
       const fresh = delay === null ? Number.POSITIVE_INFINITY : this.clock.nowMs() + delay;
       this.records.set(v.id, { record: structuredClone(v), visibleAtMs: prior ? Math.min(prior.visibleAtMs, fresh) : fresh });
+      if (Number.isFinite(fresh)) processedAtMs = Math.max(processedAtMs, fresh + (this.opts.processingDelayMs ?? 0));
     }
+    const prev = this.mutations[this.mutations.length - 1];
+    // Ids carry no order, like Vectorize's UUIDs.
+    const id = `mut-${((this.mutations.length + 1) * 2_654_435_761 >>> 0).toString(16)}`;
+    this.mutations.push({ id, processedAtMs: Math.max(processedAtMs, prev?.processedAtMs ?? 0) });
+    return { mutationId: id };
+  }
+
+  async processedUpTo(): Promise<ProcessedUpTo> {
+    const now = this.clock.nowMs();
+    let i = this.mutations.length - 1;
+    while (i >= 0 && this.mutations[i]!.processedAtMs > now) i--;
+    // A backward read reports the mutation before the latest processed one.
+    if (i > 0 && (this.opts.regressMs?.() ?? 0) > 0) i--;
+    return i < 0 ? { mutationId: null, atMs: null } : { mutationId: this.mutations[i]!.id, atMs: this.mutations[i]!.processedAtMs };
+  }
+
+  /** Readable on the index itself, ignoring backward reads: for invariants. */
+  async readable(ids: string[]): Promise<VectorRecord[]> {
+    const now = this.clock.nowMs();
+    return ids.flatMap((id) => {
+      const r = this.records.get(id);
+      return r && r.visibleAtMs <= now ? [structuredClone(r.record)] : [];
+    });
   }
 
   async getByIds(ids: string[]): Promise<VectorRecord[]> {
     const now = this.clock.nowMs();
+    // One roll per read: vectors this read would return that were read before go missing for a while.
+    const regress = this.opts.regressMs?.() ?? 0;
     const out: VectorRecord[] = [];
     for (const id of ids) {
       const r = this.records.get(id);
-      if (r && r.visibleAtMs <= now) out.push(structuredClone(r.record));
+      if (!r || r.visibleAtMs > now) continue;
+      if (regress > 0 && this.everRead.has(id)) this.hiddenUntil.set(id, now + regress);
+      if ((this.hiddenUntil.get(id) ?? 0) > now) continue;
+      this.everRead.add(id);
+      out.push(structuredClone(r.record));
     }
     return out;
   }

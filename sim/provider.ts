@@ -75,8 +75,9 @@ export class MockProvider implements ModelClient {
     return best;
   }
 
-  async transcribe(req: { jobId: string; audioKey: string; chunk: AudioChunk }): Promise<{ words: Word[]; neurons: number }> {
-    const cost = costMn(this.opts.pricing, this.opts.models.transcribe, { kind: "audio", seconds: req.chunk.durationSec });
+  /** Bills the audio's real length: measuredSec, the length the server measured when the chunk was uploaded. */
+  async transcribe(req: { jobId: string; audioKey: string; audioSha256: string; chunk: AudioChunk; measuredSec: number }): Promise<{ words: Word[]; neurons: number }> {
+    const cost = costMn(this.opts.pricing, this.opts.models.transcribe, { kind: "audio", seconds: req.measuredSec });
     return this.bill(req.jobId, this.rng.int(3_000, 15_000), cost, () => ({ words: syntheticWords(req.chunk), neurons: cost / 1000 }));
   }
 

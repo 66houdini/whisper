@@ -8,13 +8,22 @@ export interface AiLike {
 }
 
 export interface R2ObjectLike {
+  customMetadata?: Record<string, string>;
   text(): Promise<string>;
   arrayBuffer(): Promise<ArrayBuffer>;
 }
 
+/** An object's description without its body (head, and list entries). */
+export interface R2ObjectInfoLike {
+  key: string;
+  size: number;
+  customMetadata?: Record<string, string>;
+}
+
 export interface R2Like {
   get(key: string): Promise<R2ObjectLike | null>;
-  put(key: string, value: string | ArrayBuffer | ReadableStream, options?: { sha256?: string }): Promise<unknown>;
+  head(key: string): Promise<R2ObjectInfoLike | null>;
+  put(key: string, value: string | ArrayBuffer | ArrayBufferView | ReadableStream, options?: { sha256?: string; customMetadata?: Record<string, string> }): Promise<unknown>;
   delete(keys: string | string[]): Promise<void>;
   list(options: { prefix: string; cursor?: string }): Promise<{ objects: { key: string }[]; truncated: boolean; cursor?: string }>;
 }
@@ -23,7 +32,8 @@ export interface VectorizeLike {
   upsert(vectors: { id: string; values: number[]; metadata?: Record<string, unknown> }[]): Promise<{ mutationId: string }>;
   getByIds(ids: string[]): Promise<{ id: string; values: number[] | Float32Array | Float64Array; metadata?: Record<string, unknown> }[]>;
   deleteByIds(ids: string[]): Promise<unknown>;
-  describe(): Promise<{ vectorCount: number }>;
+  /** processedUpTo* are strings (a UUID, an ISO time) as measured in M5; numbers in some type versions. */
+  describe(): Promise<{ vectorCount: number; processedUpToMutation?: string | number; processedUpToDatetime?: string | number }>;
 }
 
 export interface D1StmtLike {

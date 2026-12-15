@@ -7,13 +7,15 @@ import { DurableObject, WorkflowEntrypoint, type WorkflowEvent, type WorkflowSte
 import { NonRetryableError } from "cloudflare:workflows";
 import type { AiLike, D1Like, R2Like, VectorizeLike } from "./adapters/bindings";
 import { D1JobStore } from "./adapters/d1-job-store";
-import { handleApi, sameSecret } from "./adapters/http-api";
+import { handleApi, parseApiKeys, sameSecret } from "./adapters/http-api";
+import { handleLedgerDebug } from "./adapters/ledger-debug";
 import { LedgerStore, type LedgerSummary } from "./adapters/ledger-store";
 import { R2ObjectStore } from "./adapters/r2-object-store";
 import { VectorizeStore } from "./adapters/vectorize-store";
 import { workflowStepRunner, type WorkflowStepLike } from "./adapters/workflow-step";
 import { WorkersAiModelClient } from "./adapters/workers-ai";
 import { onQueueMessage, onReset, onSweep, type AdmissionDeps } from "./core/admission";
+import { instanceStatuses } from "./adapters/workflow-status";
 import { DEFAULT_INGEST_CONFIG, runIngest, type IngestDeps } from "./core/ingest";
 import { DEFAULT_LEDGER_CONFIG, type LedgerState, type Ok, type Pool } from "./core/ledger-math";
 import type { Ledger } from "./core/ports";
@@ -37,6 +39,8 @@ export interface Env {
   API_KEYS: string;
   /** "1" enables the measurement probe. */
   PROBES?: string;
+  /** "1" enables /v1/debug/ledger for the deployed concurrency run (M5); "0" otherwise. */
+  CONCURRENCY_TEST?: string;
 }
 
 const clock = { nowMs: () => Date.now() };
@@ -50,10 +54,29 @@ const SWEEP_CRON = "*/15 * * * *";
 // ---------- the ledger: one global Durable Object ----------
 
 export class LedgerDO extends DurableObject<Env> {
-  private readonly store: LedgerStore;
+  private store: LedgerStore;
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
-    this.store = new LedgerStore(ctx.storage.sql, DEFAULT_LEDGER_CONFIG, clock);
+    this.store = this.openStore();
+  }
+  private openStore(): LedgerStore {
+    const st = this.ctx.storage;
+    return new LedgerStore({ sql: st.sql, transactionSync: (fn) => st.transactionSync(fn) }, DEFAULT_LEDGER_CONFIG, clock);
+  }
+  /** Debug methods run only on an object named test-…, and only if that name is really this object's. */
+  private assertTestObject(name: string): void {
+    if (!/^test-[a-z0-9-]{1,40}$/.test(name) || !this.ctx.id.equals(this.env.LEDGER.idFromName(name))) throw new Error("debug methods run only on test ledger objects");
+  }
+  /** The state rebuilt from storage alone, as a snapshot (the concurrency run compares it with snapshot()). */
+  debugStored(name: string) {
+    this.assertTestObject(name);
+    return this.openStore().snapshot();
+  }
+  async debugReset(name: string) {
+    this.assertTestObject(name);
+    await this.ctx.storage.deleteAll();
+    this.store = this.openStore();
+    return { reset: true };
   }
   reserve(a: { id: string; pool: Pool; apiKey: string; amountMn: number }) {
     return this.store.reserve(a);
@@ -174,6 +197,7 @@ function wire(env: Env) {
         for (const e of r.errors) if (e.code !== DUPLICATE_INSTANCE) console.error(JSON.stringify({ event: "workflow_create_failed", id: e.id, code: e.code, message: e.message }));
       }
     },
+    instanceStatus: (ids) => instanceStatuses(env.INGEST, ids),
     enqueue: async (jobId) => {
       await env.INGEST_QUEUE.send({ jobId });
     },
@@ -235,12 +259,15 @@ export default {
     const url = new URL(req.url);
     if (url.pathname === "/health") return Response.json({ ok: true });
     const { admission, ledger } = wire(env);
-    let apiKeys: Record<string, string>;
-    try {
-      apiKeys = JSON.parse(env.API_KEYS) as Record<string, string>;
-    } catch {
-      return Response.json({ error: "service unavailable" }, { status: 503 });
-    }
+    const { keys: apiKeys, rejected } = parseApiKeys(env.API_KEYS ?? "");
+    if (rejected.length) console.warn(JSON.stringify({ event: "api_keys_rejected", names: rejected }));
+    if (Object.keys(apiKeys).length === 0) return Response.json({ error: "service unavailable" }, { status: 503 });
+    const debug = await handleLedgerDebug(req, {
+      enabled: env.CONCURRENCY_TEST === "1",
+      tokens: Object.values(apiKeys).filter((t): t is string => typeof t === "string"),
+      ledgerFor: (name) => env.LEDGER.get(env.LEDGER.idFromName(name)) as unknown as Record<string, (...a: unknown[]) => Promise<unknown>>,
+    });
+    if (debug) return debug;
     // Measurement probe, behind the same API keys.
     if (url.pathname.startsWith("/v1/debug/probe") && env.PROBES === "1") {
       const given = /^Bearer (.+)$/.exec(req.headers.get("authorization") ?? "")?.[1] ?? "";

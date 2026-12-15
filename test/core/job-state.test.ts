@@ -10,6 +10,7 @@ const job = (state: JobState): Job => ({
   contentHash: manifest.contentHash,
   apiKey: "k",
   manifest,
+  chunkAudio: [{ sha256: "a".repeat(64), measuredSec: 60 }],
   state,
   runNo: 1,
   estimateMn: 100,

@@ -23,10 +23,15 @@ export interface FaultRates {
   /** A crashed instance takes hours, not a minute, to come back: long enough for a user to retry the job meanwhile. */
   slowRestart: number;
   slowRestartMaxMs: number;
+  /** Per vector read: vectors read before read as missing again, for up to readRegressMaxMs; processedUpTo reads one mutation back. */
+  readRegress: number;
+  readRegressMaxMs: number;
+  /** Per step: the platform ends the instance as errored after the step ran, before its checkpoint, and never restarts it. */
+  instanceKilled: number;
 }
 
-export type FaultKind = "queueDuplicate" | "crashBeforeCheckpoint" | "crashAfterCheckpoint" | "modelTransient" | "modelLostResponse" | "vectorNeverVisible" | "consumerCrash" | "slowRestart";
-export type DelayKind = "queueDelayMaxMs" | "vectorVisibilityMaxMs" | "slowRestartMaxMs";
+export type FaultKind = "queueDuplicate" | "crashBeforeCheckpoint" | "crashAfterCheckpoint" | "modelTransient" | "modelLostResponse" | "vectorNeverVisible" | "consumerCrash" | "slowRestart" | "instanceKilled" | "readRegress";
+export type DelayKind = "queueDelayMaxMs" | "vectorVisibilityMaxMs" | "slowRestartMaxMs" | "readRegressMaxMs";
 
 export const DEFAULT_FAULTS: FaultRates = {
   queueDuplicate: 0.1,
@@ -40,6 +45,9 @@ export const DEFAULT_FAULTS: FaultRates = {
   consumerCrash: 0.01,
   slowRestart: 0.1,
   slowRestartMaxMs: 6 * 3_600_000,
+  readRegress: 0.05,
+  readRegressMaxMs: 10 * 60_000,
+  instanceKilled: 0.0005, // a 90-step job is killed in ~4.5% of runs; four in a row would exhaust the sim user's retries
 };
 
 export const NO_FAULTS: FaultRates = {
@@ -54,6 +62,9 @@ export const NO_FAULTS: FaultRates = {
   consumerCrash: 0,
   slowRestart: 0,
   slowRestartMaxMs: 0,
+  readRegress: 0,
+  readRegressMaxMs: 0,
+  instanceKilled: 0,
 };
 
 export class Faults {

@@ -83,6 +83,43 @@ describe("VectorizeStore on real Vectorize", () => {
   });
 });
 
+describe("Vectorize mutation ids (M5, 0 Neurons)", () => {
+  const ids = Array.from({ length: 5 }, (_, i) => `mut-${runId()}-${i}`);
+
+  // Measurement only: are mutation ids ordered in write order, and how does processedUpToMutation advance?
+  it("vectorize mutation ids: ordered?", { timeout: 900_000 }, async () => {
+    const written: { mutationId: string; returnedAt: string }[] = [];
+    for (const [i, id] of ids.entries()) {
+      const values = Array.from({ length: 768 }, () => Math.random() - 0.5);
+      const r = await call<{ mutationId: string; returnedAt: string }>("/vectors/upsert", { records: [{ id, values, metadata: { jobId: `mut-${runId()}`, apiKey: "it", chunkIndex: i, startSec: i, endSec: i + 1, text: `mutation probe ${i}` } }] });
+      written.push(r.body);
+    }
+    const last = written[written.length - 1]!.mutationId;
+    // Every describe() read, deduplicated on consecutive repeats; polling continues 90 s past the last write's arrival.
+    const seen: string[] = [];
+    const t0 = Date.now();
+    let reachedAt = 0;
+    let regressedAfterReach = false;
+    while (Date.now() - t0 < 600_000 && (!reachedAt || Date.now() - reachedAt < 90_000)) {
+      const d = (await call<{ processedUpToMutation?: string; processedUpToDatetime?: string }>("/vectors/describe", undefined, "GET")).body;
+      const entry = `${String(d.processedUpToMutation ?? "").slice(0, 8)}@${d.processedUpToDatetime ?? "?"}`;
+      if (seen[seen.length - 1] !== entry) seen.push(entry);
+      if (d.processedUpToMutation === last && !reachedAt) reachedAt = Date.now();
+      else if (reachedAt && d.processedUpToMutation !== last) regressedAfterReach = true;
+      await new Promise((r) => setTimeout(r, 2_000));
+    }
+    fact("vectorize.mutationIds", written.map((w) => `${w.mutationId.slice(0, 8)}@${w.returnedAt}`).join(","));
+    fact("vectorize.mutationIdsSortInWriteOrder", String(written.every((m, i) => i === 0 || m.mutationId > written[i - 1]!.mutationId)));
+    fact("vectorize.processedUpToSequence", seen.join(","));
+    fact("vectorize.processedUpToReachedLastSeconds", reachedAt ? Math.round((reachedAt - t0) / 1000) : null);
+    fact("vectorize.processedUpToRegressedAfterReachingLast", String(regressedAfterReach));
+  });
+
+  afterAll(async () => {
+    await call("/vectors/delete", { ids });
+  });
+});
+
 describe("WorkersAiModelClient on real Workers AI", () => {
   it("transcribes a 62 s clip from R2 into timestamped words", async () => {
     await putAudio(`it/${runId()}/clip0`, readFileSync("spike/audio/it-0.mp3"));

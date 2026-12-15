@@ -16,8 +16,8 @@ beforeAll(async () => {
 
 it("a two-chunk clip ingests to a ready job with every vector readable at its deterministic id", { timeout: 1_300_000 }, async () => {
   const contentHash = createHash("sha256").update(`it-${runId()}`).digest("hex");
-  await putAudio(`audio/${contentHash}/0`, readFileSync("spike/audio/it-0.mp3"));
-  await putAudio(`audio/${contentHash}/1`, readFileSync("spike/audio/it-1.mp3"));
+  await putAudio(`audio/it/${contentHash}/0`, readFileSync("spike/audio/it-0.mp3"));
+  await putAudio(`audio/it/${contentHash}/1`, readFileSync("spike/audio/it-1.mp3"));
   const manifest = {
     contentHash,
     totalSec: 122,

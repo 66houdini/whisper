@@ -35,7 +35,11 @@ export function generateWorkload(rng: Rng, seed: number, startMs: number, days: 
       const atMs = burstAt + rng.int(0, 10 * 60_000);
       const earlier = uploads.filter((u) => !u.duplicate);
       if (earlier.length > 0 && rng.chance(0.1)) {
-        uploads.push({ atMs, apiKey: pickKey(), manifest: rng.pick(earlier).manifest, duplicate: true });
+        // A duplicate is the same key re-uploading a file: deduplication is per key (M5). pickKey() still
+        // draws, so every seed keeps the same random stream as before.
+        void pickKey();
+        const orig = rng.pick(earlier);
+        uploads.push({ atMs, apiKey: orig.apiKey, manifest: orig.manifest, duplicate: true });
         continue;
       }
       const u = rng.next();

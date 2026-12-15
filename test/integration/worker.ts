@@ -10,7 +10,8 @@ import { VectorizeStore } from "../../src/adapters/vectorize-store";
 import { WorkersAiModelClient } from "../../src/adapters/workers-ai";
 import { onIngestRequest, onQueueMessage, type AdmissionDeps } from "../../src/core/admission";
 import type { ChunkManifest } from "../../src/core/chunking";
-import { CHUNKER_VERSION, jobIdFor, vectorIdFor } from "../../src/core/ids";
+import { CHUNKER_VERSION, audioKeyFor, jobIdFor, vectorIdFor } from "../../src/core/ids";
+import { measureMp3 } from "../../src/core/mp3";
 import { DEFAULT_INGEST_CONFIG, runIngest, type IngestDeps, type IngestOutcome } from "../../src/core/ingest";
 import { LocalLedger } from "../../src/core/ledger";
 import { DEFAULT_LEDGER_CONFIG } from "../../src/core/ledger-math";
@@ -170,8 +171,13 @@ async function handle(req: Request, env: Env): Promise<Response> {
 
   try {
     if (path.startsWith("/audio/") && req.method === "PUT") {
-      await env.OBJECTS.put(decodeURIComponent(path.slice("/audio/".length)), await req.arrayBuffer());
-      return json({ ok: true });
+      // Stored as the deployed API stores a chunk (M5): with its checksum and measured length.
+      const bytes = new Uint8Array(await req.arrayBuffer());
+      const sha256 = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)), (x) => x.toString(16).padStart(2, "0")).join("");
+      const mp3 = measureMp3(bytes);
+      const customMetadata: Record<string, string> = { sha256, ...(mp3.ok ? { durationSec: String(mp3.seconds) } : {}) };
+      await env.OBJECTS.put(decodeURIComponent(path.slice("/audio/".length)), bytes, { sha256, customMetadata });
+      return json({ ok: true, sha256, measuredSec: mp3.ok ? mp3.seconds : null });
     }
 
     if (path === "/spend") return json({ estimatedN: run.estimatedMn / 1000, reportedN: run.reportedN });
@@ -217,7 +223,7 @@ async function handle(req: Request, env: Env): Promise<Response> {
     if (path === "/vectors/upsert") {
       const { records } = (await req.json()) as { records: Parameters<VectorizeStore["upsert"]>[0] };
       const r = await env.VECTORS.upsert(records.map((x) => ({ id: x.id, values: x.values, metadata: x.metadata })));
-      return json({ mutationId: r.mutationId });
+      return json({ mutationId: r.mutationId, returnedAt: new Date().toISOString() });
     }
     if (path === "/vectors/get") {
       const { ids, raw } = (await req.json()) as { ids: string[]; raw?: boolean };
@@ -233,7 +239,8 @@ async function handle(req: Request, env: Env): Promise<Response> {
 
     if (path === "/model/transcribe") {
       const { audioKey, durationSec } = (await req.json()) as { audioKey: string; durationSec: number };
-      return json(await s.models.transcribe({ jobId: `it-${runId}`, audioKey, chunk: { index: 0, startSec: 0, durationSec } }));
+      const meta = (await env.OBJECTS.head(audioKey))?.customMetadata ?? {};
+      return json(await s.models.transcribe({ jobId: `it-${runId}`, audioKey, audioSha256: meta["sha256"] ?? "", chunk: { index: 0, startSec: 0, durationSec }, measuredSec: Number(meta["durationSec"] ?? durationSec) }));
     }
     if (path === "/model/complete") {
       return json(await s.models.complete({ jobId: `it-${runId}`, system: "Reply with one word.", user: "Say hello.", maxTokens: 32 }));
@@ -253,12 +260,18 @@ async function handle(req: Request, env: Env): Promise<Response> {
         scheduler: DEFAULT_SCHEDULER_CONFIG,
         // The pass may start other waiting jobs too (as it should); only this clip's job is driven here.
         startWorkflows: async (items) => {
-          const it = items.find((x) => x.jobId === jobIdFor(manifest.contentHash));
+          const it = items.find((x) => x.jobId === jobIdFor("it", manifest.contentHash));
           if (it) run.e2e = { jobId: it.jobId, runNo: it.runNo, contentHash: manifest.contentHash, stepCalls: {} };
         },
+        instanceStatus: async (ids) => ids.map(() => "running" as const),
         enqueue: async () => {},
       };
-      const up = await onIngestRequest({ apiKey: "it", manifest }, { ...admission, pricing: config.pricing, models: config.models });
+      const chunkAudio = [];
+      for (const c of manifest.chunks) {
+        const meta = (await env.OBJECTS.head(audioKeyFor("it", manifest.contentHash, c.index)))?.customMetadata ?? {};
+        chunkAudio.push({ sha256: meta["sha256"] ?? "", measuredSec: Number(meta["durationSec"] ?? 0) });
+      }
+      const up = await onIngestRequest({ apiKey: "it", manifest, chunkAudio }, { ...admission, pricing: config.pricing, models: config.models });
       if (!up.ok) return json(up, 400);
       const msg = await onQueueMessage({ jobId: up.jobId }, admission);
       return json({ jobId: up.jobId, admission: msg, started: run.e2e !== undefined });
@@ -287,7 +300,7 @@ async function handle(req: Request, env: Env): Promise<Response> {
       if (!e2e) return json({ error: "no e2e run" }, 400);
       const job = await s.jobs.get(e2e.jobId);
       const count = e2e.outcome?.kind === "ready" ? e2e.outcome.vectorCount : 0;
-      const ids = Array.from({ length: count }, (_, i) => vectorIdFor(e2e.contentHash, CHUNKER_VERSION, i));
+      const ids = Array.from({ length: count }, (_, i) => vectorIdFor(e2e.jobId, CHUNKER_VERSION, i));
       const readable = await s.vectors.getByIds(ids);
       const snap = await run.ledger.snapshot();
       const ledgerSpentN = (snap.committedMn.ingest + snap.committedMn.query) / 1000;
@@ -298,7 +311,7 @@ async function handle(req: Request, env: Env): Promise<Response> {
       const e2e = run.e2e;
       if (e2e) {
         const count = e2e.outcome?.kind === "ready" ? e2e.outcome.vectorCount : 200;
-        const ids = Array.from({ length: count }, (_, i) => vectorIdFor(e2e.contentHash, CHUNKER_VERSION, i));
+        const ids = Array.from({ length: count }, (_, i) => vectorIdFor(e2e.jobId, CHUNKER_VERSION, i));
         for (let i = 0; i < ids.length; i += 100) await env.VECTORS.deleteByIds(ids.slice(i, i + 100));
         await env.JOBS.prepare("DELETE FROM jobs WHERE id = ?").bind(e2e.jobId).run();
         await env.JOBS.prepare("DELETE FROM attempt_counters WHERE job_id = ?").bind(e2e.jobId).run();

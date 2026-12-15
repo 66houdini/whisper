@@ -1,5 +1,6 @@
+import { createHash } from "node:crypto";
 /** Offline stand-ins for Cloudflare bindings, shaped like the real ones the adapters accept. */
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { createRequire } from "node:module";
 import type { AiLike, D1Like, D1StmtLike, R2Like, VectorizeLike } from "../../src/adapters/bindings";
 
@@ -11,7 +12,7 @@ const { DatabaseSync } = createRequire(import.meta.url)("node:sqlite") as typeof
 /** D1 over Node's built-in SQLite, with the project's migrations applied. Statements run on real SQL. */
 export function fakeD1(): D1Like {
   const db = new DatabaseSync(":memory:");
-  db.exec(readFileSync("migrations/0001_jobs.sql", "utf8"));
+  for (const m of readdirSync("migrations").filter((f) => f.endsWith(".sql")).sort()) db.exec(readFileSync(`migrations/${m}`, "utf8"));
   const stmt = (sql: string, params: Param[] = []): D1StmtLike => ({
     bind: (...v: unknown[]) => stmt(sql, v as Param[]),
     first: async <T>() => (db.prepare(sql).get(...params) as T | undefined) ?? null,
@@ -35,28 +36,66 @@ export function fakeD1(): D1Like {
   };
 }
 
-export function fakeR2(): R2Like & { data: Map<string, Uint8Array>; puts: { key: string; sha256?: string }[] } {
+type StoredObject = { bytes: Uint8Array; customMetadata: Record<string, string> };
+
+/** R2 in memory. Records each put's checksum and metadata; like R2, a put with a wrong sha256 fails. */
+export function fakeR2(): R2Like & { data: Map<string, Uint8Array>; meta: Map<string, Record<string, string>>; puts: { key: string; sha256?: string }[] } {
+  const objects = new Map<string, StoredObject>();
   const data = new Map<string, Uint8Array>();
+  const meta = new Map<string, Record<string, string>>();
   const puts: { key: string; sha256?: string }[] = [];
   const enc = new TextEncoder();
+  const view = (key: string) => {
+    const o = objects.get(key);
+    return o ? { key, size: o.bytes.length, customMetadata: { ...o.customMetadata } } : null;
+  };
   return {
     data,
+    meta,
     puts,
     get: async (key) => {
-      const v = data.get(key);
-      if (!v) return null;
-      return { text: async () => new TextDecoder().decode(v), arrayBuffer: async () => v.slice().buffer };
+      const o = objects.get(key);
+      if (!o) return null;
+      return { customMetadata: { ...o.customMetadata }, text: async () => new TextDecoder().decode(o.bytes), arrayBuffer: async () => o.bytes.slice().buffer };
     },
+    head: async (key) => view(key),
     put: async (key, value, options) => {
       puts.push(options?.sha256 ? { key, sha256: options.sha256 } : { key });
-      const bytes = typeof value === "string" ? enc.encode(value) : value instanceof ArrayBuffer ? new Uint8Array(value) : new Uint8Array(await new Response(value).arrayBuffer());
+      const bytes = typeof value === "string" ? enc.encode(value) : value instanceof ArrayBuffer ? new Uint8Array(value) : value instanceof Uint8Array ? value.slice() : ArrayBuffer.isView(value) ? new Uint8Array(value.buffer.slice(value.byteOffset, value.byteOffset + value.byteLength)) : new Uint8Array(await new Response(value as ReadableStream).arrayBuffer());
+      if (options?.sha256) {
+        const actual = await sha256HexOf(bytes);
+        if (actual !== options.sha256) throw new Error(`put: The SHA-256 checksum you specified did not match what we received. (10037)`);
+      }
+      const o = { bytes, customMetadata: { ...(options?.customMetadata ?? {}) } };
+      objects.set(key, o);
       data.set(key, bytes);
+      meta.set(key, o.customMetadata);
     },
     delete: async (keys) => {
-      for (const k of Array.isArray(keys) ? keys : [keys]) data.delete(k);
+      for (const k of Array.isArray(keys) ? keys : [keys]) {
+        objects.delete(k);
+        data.delete(k);
+        meta.delete(k);
+      }
     },
-    list: async ({ prefix }) => ({ objects: [...data.keys()].filter((k) => k.startsWith(prefix)).map((key) => ({ key })), truncated: false }),
+    list: async ({ prefix }) => ({ objects: [...objects.keys()].filter((k) => k.startsWith(prefix)).map((key) => view(key)!), truncated: false }),
   };
+}
+
+/** A valid MP3 of about `seconds`: MPEG-2 Layer III, 16 kHz mono, 32 kbps, 36 ms frames (as the CLI encodes). */
+export function mp3Of(seconds: number, salt = 0): Uint8Array {
+  const frames = Math.round(seconds / 0.036);
+  const len = 144; // 72 * 32000 / 16000
+  const out = new Uint8Array(frames * len);
+  for (let i = 0; i < frames; i++) {
+    out.set([0xff, 0xf3, 0x48, 0xc0], i * len); // sync, MPEG-2, Layer III, no CRC; 32 kbps (index 4), 16 kHz (index 2); mono
+    out[i * len + 100] = (salt + i) & 0xff; // payload bytes make different clips hash differently
+  }
+  return out;
+}
+
+export async function sha256HexOf(bytes: Uint8Array): Promise<string> {
+  return createHash("sha256").update(bytes).digest("hex");
 }
 
 export function fakeVectorize(): VectorizeLike & { calls: { op: string; n: number }[]; store: Map<string, { id: string; values: number[]; metadata?: Record<string, unknown> }> } {

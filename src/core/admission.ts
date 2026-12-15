@@ -14,9 +14,9 @@
  * jobs from the scheduler). If queued jobs were left behind it sends one follow-up message, before
  * writing anything, so the next page gets its own invocation even if this one dies.
  */
-import { validateManifest, type ChunkManifest } from "./chunking";
+import { validateManifest, type ChunkManifest, checkMeasured, type ChunkAudio } from "./chunking";
 import { nextUtcResetMs, type Clock } from "./clock";
-import { jobIdFor } from "./ids";
+import { KEY_NAME, jobIdFor } from "./ids";
 import { reservationIdFor, type IngestConfig } from "./ingest";
 import { transition, type Job, type JobState } from "./job-state";
 import { estimateJobMn, type PricingTable } from "./pricing";
@@ -44,6 +44,16 @@ export interface WorkflowStart {
   runNo: number;
 }
 
+/** A Workflow instance's status as the platform reports it; "unknown" when no such instance exists. */
+export type InstanceStatus = "queued" | "running" | "paused" | "errored" | "terminated" | "complete" | "waiting" | "waitingForPause" | "unknown";
+
+/** Statuses after which an instance will never run again, so its job would stay running forever. */
+const ENDED_ERROR: Partial<Record<InstanceStatus, string>> = {
+  errored: "instance errored",
+  terminated: "instance terminated",
+  complete: "instance complete without finalising",
+};
+
 export interface AdmissionDeps {
   jobs: JobStore;
   ledger: Ledger;
@@ -51,6 +61,8 @@ export interface AdmissionDeps {
   scheduler: SchedulerConfig;
   /** One call for many instances; ids that already exist are no-ops (Workflows createBatch). */
   startWorkflows(items: WorkflowStart[]): Promise<void>;
+  /** Index-aligned with instanceIds. One call for a whole page of running jobs. */
+  instanceStatus(instanceIds: string[]): Promise<InstanceStatus[]>;
   enqueue(jobId: string): Promise<void>;
 }
 
@@ -61,23 +73,27 @@ export function instanceIdFor(job: Pick<Job, "id" | "runNo">): string {
 const startOf = (job: Pick<Job, "id" | "runNo">): WorkflowStart => ({ instanceId: instanceIdFor(job), jobId: job.id, runNo: job.runNo });
 
 export async function onIngestRequest(
-  req: { apiKey: string; manifest: ChunkManifest },
+  req: { apiKey: string; manifest: ChunkManifest; chunkAudio: ChunkAudio[] },
   deps: AdmissionDeps & { pricing: PricingTable; models: IngestConfig["models"] },
 ): Promise<{ ok: true; jobId: string; existing: boolean } | { ok: false; error: string }> {
   const v = validateManifest(req.manifest);
   if (!v.ok) return v;
-  const existing = await deps.jobs.byContentHash(req.manifest.contentHash);
+  if (!KEY_NAME.test(req.apiKey)) return { ok: false, error: "invalid key name" };
+  const measured = checkMeasured(req.manifest, req.chunkAudio);
+  if (!measured.ok) return { ok: false, error: measured.error };
+  const existing = await deps.jobs.byContentHash(req.apiKey, req.manifest.contentHash);
   if (existing) return { ok: true, jobId: existing.id, existing: true };
   const nowMs = deps.clock.nowMs();
   const job: Job = {
-    id: jobIdFor(req.manifest.contentHash),
+    id: jobIdFor(req.apiKey, req.manifest.contentHash),
     contentHash: req.manifest.contentHash,
     apiKey: req.apiKey,
     manifest: req.manifest,
+    chunkAudio: req.chunkAudio.map((a) => ({ sha256: a.sha256, measuredSec: a.measuredSec })),
     state: "queued",
     runNo: 1,
     estimateMn: estimateJobMn(deps.pricing, {
-      chunkSeconds: req.manifest.chunks.map((c) => c.durationSec),
+      chunkSeconds: req.chunkAudio.map((a) => a.measuredSec),
       transcribeModel: deps.models.transcribe,
       llmModel: deps.models.llm,
       embedModel: deps.models.embed,
@@ -193,15 +209,34 @@ export function onReset(deps: AdmissionDeps): Promise<PassResult> {
  * handles one page of running jobs and one page of open holds, and successive runs rotate through
  * every page, so nothing is hidden behind the first twenty for more than a few runs.
  */
-export async function onSweep(deps: AdmissionDeps): Promise<{ restarted: string[]; released: string[] }> {
+export async function onSweep(deps: AdmissionDeps): Promise<{ restarted: string[]; released: string[]; ended: string[] }> {
   const { jobs, ledger } = deps;
-  const out = { restarted: [] as string[], released: [] as string[] };
+  const out = { restarted: [] as string[], released: [] as string[], ended: [] as string[] };
 
   const nowMs = deps.clock.nowMs();
   const running = rotatingPage(await jobs.listByState(["running"]), nowMs);
   if (running.length) {
-    await deps.startWorkflows(running.map(startOf));
-    out.restarted.push(...running.map((j) => j.id));
+    // An instance that does not exist (its start was lost) is started again; one the platform ended
+    // fails its job, so the hold is released below and the user can retry. Others are left alone.
+    const statuses = await deps.instanceStatus(running.map(instanceIdFor));
+    const lost = running.filter((_, i) => statuses[i] === "unknown");
+    if (lost.length) {
+      await deps.startWorkflows(lost.map(startOf));
+      out.restarted.push(...lost.map((j) => j.id));
+    }
+    const ended: { job: Job; expected: { state: JobState; runNo: number } }[] = [];
+    running.forEach((j, i) => {
+      const error = ENDED_ERROR[statuses[i]!];
+      if (!error) return;
+      const t = transition(j, "failed", { nowMs, failure: { step: "workflow", error } });
+      if (t.ok) ended.push({ job: t.job, expected: { state: "running", runNo: j.runNo } });
+    });
+    if (ended.length) {
+      const written = await jobs.putIfMany(ended);
+      ended.forEach((e, i) => {
+        if (written[i]) out.ended.push(e.job.id);
+      });
+    }
   }
 
   const openIds = rotatingPage(await ledger.openReservations(), nowMs);
