@@ -1,5 +1,5 @@
 import { createRequire } from "node:module";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { LedgerStore, type SqlLike, type StorageLike } from "../../src/adapters/ledger-store";
 import { fakeClock } from "../../src/core/clock";
 import { LocalLedger } from "../../src/core/ledger";
@@ -68,6 +68,26 @@ describe("LedgerStore (the ledger Durable Object's state)", () => {
     expect(st.statements.length).toBeLessThanOrEqual(2); // the attempt row, and the meta row at most
     expect(st.statements.some((q) => /ledger_reservations/.test(q))).toBe(false);
     expect(st.statements.some((q) => /ledger_attempts/.test(q))).toBe(true);
+  });
+
+  it("a changing call serialises only the records it touched, however many are stored", async () => {
+    const st = storageOver(new DatabaseSync(":memory:"));
+    const cfg = { ...DEFAULT_LEDGER_CONFIG, capMn: 1e15, keyQuotaMn: 1e15 };
+    const s = new LedgerStore(st, cfg, fakeClock(Date.UTC(2026, 11, 11, 10)));
+    for (let i = 0; i < 500; i++) {
+      await s.reserve({ id: `r${i}`, pool: "ingest", apiKey: `k${i % 4}`, amountMn: 1_000 });
+      await s.beginAttempt({ attemptId: `a${i}`, reservationId: `r${i}`, model: "m", step: "s", attemptNo: 1, estimateMn: 10 });
+    }
+    const stringify = vi.spyOn(JSON, "stringify");
+    const clone = vi.spyOn(globalThis, "structuredClone");
+    try {
+      await s.commitAttempt({ attemptId: "a7", actualMn: 10 }); // one attempt, one reservation, one key, the meta
+      expect(stringify.mock.calls.length).toBeLessThanOrEqual(4);
+      expect(clone).not.toHaveBeenCalled();
+    } finally {
+      stringify.mockRestore();
+      clone.mockRestore();
+    }
   });
 
   it("read-only calls write nothing", async () => {

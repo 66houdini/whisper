@@ -2,14 +2,15 @@
  * The ledger's state inside a Durable Object (M5). The M1 ledger runs in memory; after each call that
  * changes it, only the records that changed are written, one row each, in one transaction. A Durable
  * Object runs one call at a time, so each ledger operation is atomic; after an eviction the next call
- * reloads every row.
+ * reloads every row. Changed records are found by reference (diffLedgerByRef), so a call serialises
+ * only what it touched.
  *
  * Tables: ledger_meta (one row), ledger_key_committed, ledger_reservations, ledger_attempts. A ledger
  * saved by M4 as one JSON row (ledger_state) is split into rows on first load, and that table dropped.
  */
 import type { Clock } from "../core/clock";
 import { LocalLedger } from "../core/ledger";
-import { diffLedger, type LedgerDiff } from "../core/ledger-diff";
+import { diffLedger, diffLedgerByRef, type LedgerDiff } from "../core/ledger-diff";
 import { availableMn, reservedMn, type Attempt, type LedgerConfig, type LedgerState, type Ok, type Pool, type Reservation } from "../core/ledger-math";
 import type { Ledger } from "../core/ports";
 
@@ -38,8 +39,8 @@ const NOTHING_SAVED: LedgerState = { day: "", committedMn: { ingest: 0, query: 0
 
 export class LedgerStore implements Ledger {
   private inner: LocalLedger | undefined;
-  /** The state as last written to storage. */
-  private saved: LedgerState | undefined;
+  /** The ledger's live state as last written to storage (a reference: see diffLedgerByRef). */
+  private saved: Readonly<LedgerState> | undefined;
 
   constructor(
     private readonly storage: StorageLike,
@@ -106,7 +107,8 @@ export class LedgerStore implements Ledger {
       this.migrateM4();
       const saved = this.readSaved();
       this.inner = new LocalLedger(this.cfg, this.clock, saved === NOTHING_SAVED ? undefined : saved);
-      this.saved = saved;
+      // Diffs compare references, so "saved" must be the ledger's own copy of what storage holds.
+      this.saved = saved === NOTHING_SAVED ? NOTHING_SAVED : this.inner.current();
     }
     return this.inner;
   }
@@ -120,8 +122,8 @@ export class LedgerStore implements Ledger {
     const l = this.load();
     const r = await f(l);
     try {
-      const now = l.exportState();
-      this.storage.transactionSync(() => this.write(diffLedger(this.saved!, now)));
+      const now = l.current();
+      this.storage.transactionSync(() => this.write(diffLedgerByRef(this.saved!, now)));
       this.saved = now;
     } catch (e) {
       this.inner = undefined;

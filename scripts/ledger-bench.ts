@@ -44,15 +44,26 @@ async function main() {
       await s.reserve({ id: `r${i}`, pool: "ingest", apiKey: `k${i % 4}`, amountMn: 10_000 });
       await s.beginAttempt({ attemptId: `a${i}`, reservationId: `r${i}`, model: "m", step: "s", attemptNo: 1, estimateMn: 100 });
     }
-    const times: number[] = [];
-    for (let i = 0; i < 200; i++) {
-      const t = performance.now();
-      await s.beginAttempt({ attemptId: `b${i}`, reservationId: `r${i % (records / 2)}`, model: "m", step: "s", attemptNo: 2, estimateMn: 1 });
-      times.push(performance.now() - t);
-    }
-    times.sort((a, b) => a - b);
+    const time = async (name: string, n: number, call: (i: number) => Promise<unknown>) => {
+      const times: number[] = [];
+      for (let i = 0; i < n; i++) {
+        const t = performance.now();
+        await call(i);
+        times.push(performance.now() - t);
+      }
+      times.sort((x, y) => x - y);
+      const q = (p: number) => times[Math.min(n - 1, Math.floor(n * p))]!.toFixed(2);
+      console.log(`  ${name.padEnd(14)} median ${q(0.5)} ms, p95 ${q(0.95)} ms`);
+    };
+    console.log(`${records} open records:`);
+    await time("beginAttempt", 200, (i) => s.beginAttempt({ attemptId: `b${i}`, reservationId: `r${i % (records / 2)}`, model: "m", step: "s", attemptNo: 2, estimateMn: 1 }));
+    await time("commitAttempt", 200, (i) => s.commitAttempt({ attemptId: `b${i}`, actualMn: 1 }));
+    await time("reserve", 200, (i) => s.reserve({ id: `n${i}`, pool: "ingest", apiKey: `k${i % 4}`, amountMn: 1 }));
+    await time("release", 200, (i) => s.release({ id: `n${i}` }));
+    await time("expireAttempts", 50, () => s.expireAttempts());
+    await time("admissionView", 200, (i) => s.admissionView({ apiKeys: ["k0", "k1"], reservationIds: [`r${i}`] }));
     const bytes = JSON.stringify(await s.snapshot()).length;
-    console.log(`${records} open records: median ${times[100]!.toFixed(2)} ms, p95 ${times[190]!.toFixed(2)} ms per changing call; state ${(bytes / 1024).toFixed(0)} KB as JSON`);
+    console.log(`  state ${(bytes / 1024).toFixed(0)} KB as JSON`);
   }
 }
 

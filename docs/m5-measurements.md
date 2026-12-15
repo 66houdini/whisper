@@ -38,9 +38,13 @@ Run settings: seed 1, 300 jobs, 4 keys, 32 in flight.
 - **The tail does not answer this.** `wrangler tail` sampled the run: 318 of about 2,000 requests,
   only 22 of them Durable Object calls. It reported `cpuTime: 0` for all 22. Treat that as "not
   reported", not as a measurement.
-- **The only CPU figure is local.** It comes from the Task 2 benchmark (`pnpm bench:ledger`, Node
-  on the development laptop). It counts milliseconds per state-changing ledger call, including the
-  diff and the writes:
+- **The only CPU figures are local.** They come from `pnpm bench:ledger` (Node on the development
+  laptop). Each figure is milliseconds per ledger call, including finding the changed records and
+  writing them to SQLite. "Open records" is the starting count; the benchmark adds a few hundred more
+  as it runs. These are single runs on a laptop, not Durable Object measurements.
+
+- **First version.** The M5 store cloned the whole state on every changing call and serialised
+  every record twice to find what had changed. The M5 review flagged this. Results on 2026-12-12:
 
 | Open records | Median | p95 | Ledger state size |
 |---|---|---|---|
@@ -48,8 +52,37 @@ Run settings: seed 1, 300 jobs, 4 keys, 32 in flight.
 | 1,000 | 7.93 ms | 15.85 ms | 204 KB |
 | 5,000 | 42.88 ms | 64.26 ms | 899 KB |
 
-- **Known limit.** CPU per call passes the 10 ms Free-plan limit at around 1,000 open records. The
-  driver's runs kept at most a few dozen records open at once.
+  That covers `beginAttempt` only. Re-run on 2026-12-15 with every kind of call, under heavier load
+  on the laptop, the median at 1,000 records was 12–21 ms for the changing calls.
+
+- **After the change (2026-12-15).** Changed records are now found by reference. Ledger operations
+  replace a record instead of changing it in place, so a record whose object is unchanged is
+  unchanged. A call now serialises only the records it touched. One commit at 1,000 records went
+  from 2,004 `JSON.stringify` calls to at most 4.
+
+| Open records | beginAttempt | commitAttempt | reserve | release | expireAttempts | admissionView (read) |
+|---|---|---|---|---|---|---|
+| 100 | 0.23 / 0.88 | 0.38 / 0.80 | 0.20 / 0.40 | 0.21 / 0.40 | 0.13 / 0.21 | 0.04 / 0.17 |
+| 1,000 | 0.80 / 1.45 | 1.73 / 3.05 | 0.86 / 2.10 | 1.09 / 2.41 | 0.27 / 0.41 | 0.06 / 0.13 |
+| 5,000 | 4.69 / 8.96 | 6.35 / 14.69 | 5.32 / 8.35 | 4.37 / 6.17 | 0.80 / 1.54 | 3.52 / 5.98 |
+
+  Each cell is median / p95 in ms. The same runs, before the change, at 1,000 records:
+  `beginAttempt` 20.59 / 86.19, `commitAttempt` 15.20 / 22.68, `reserve` 11.89 / 42.15,
+  `release` 17.68 / 57.07, `expireAttempts` 12.98 / 17.86.
+
+- **What still grows with stored records.** The pure M1 ledger operations in
+  `src/core/ledger-math.ts` still work over the whole record maps:
+  - they copy a record map to replace one record;
+  - they scan every reservation for a pool's or key's holds;
+  - they scan every attempt for a reservation's open attempts;
+  - `expireAttempts` sorts every attempt id.
+
+  At 1,000 records this costs about 1–3 ms per call. At 5,000, `commitAttempt`'s p95 of 14.7 ms
+  is over 10 ms. Making these proportional to the touched records means changing the M1 ledger's
+  data structures (indexes per reservation and key, in-place updates). That is a change to the core
+  design and has not been done.
+- **Not measured: where real use settles.** The review estimated about 1,000 records with 3-day
+  tombstones. The driver's runs kept at most a few dozen records open at once.
 
 ## Upload CPU
 

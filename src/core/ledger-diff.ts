@@ -49,6 +49,38 @@ export function diffLedger(before: LedgerState, after: LedgerState): LedgerDiff 
   };
 }
 
+/** Records whose object changed between two states of one ledger: pointer comparisons only. */
+function diffByRef<T>(before: Record<string, T>, after: Record<string, T>): TableDiff<T> {
+  if (before === after) return { upsert: [], delete: [] };
+  const upsert: T[] = [];
+  for (const id in after) if (before[id] !== after[id]) upsert.push(after[id]!);
+  const del: string[] = [];
+  for (const id in before) if (!(id in after)) del.push(id);
+  return { upsert, delete: del };
+}
+
+/**
+ * diffLedger for two states of the same ledger, where `after` came from `before` through the
+ * ledger-math operations. Those never change a record in place, they replace it, so an unchanged
+ * object is an unchanged record. Costs a pointer comparison per record instead of a clone and two
+ * JSON serialisations of every record (M5 review: CPU per call grew with stored records).
+ * Not for states read from storage or cloned: every record would count as changed.
+ */
+export function diffLedgerByRef(before: LedgerState, after: LedgerState): LedgerDiff {
+  const sameMeta =
+    before.day === after.day &&
+    before.overrunMn === after.overrunMn &&
+    before.committedMn.ingest === after.committedMn.ingest &&
+    before.committedMn.query === after.committedMn.query;
+  const keys = diffByRef(before.keyCommittedMn, after.keyCommittedMn);
+  return {
+    meta: sameMeta ? null : metaOf(after),
+    keyCommitted: { upsert: Object.entries(after.keyCommittedMn).filter(([k, v]) => before.keyCommittedMn[k] !== v), delete: keys.delete },
+    reservations: diffByRef(before.reservations, after.reservations),
+    attempts: diffByRef(before.attempts, after.attempts),
+  };
+}
+
 export function applyDiff(state: LedgerState, d: LedgerDiff): LedgerState {
   const out = structuredClone(state);
   if (d.meta) {
