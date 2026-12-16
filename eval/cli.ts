@@ -4,6 +4,7 @@ import { fetchCorpus } from "./fetch";
 import { ingestItem } from "./ingest";
 import { pullWords } from "./pull-words";
 import { fillQuestionSpans } from "./questions";
+import { werCompare } from "./wer-compare";
 
 const [cmd, ...args] = process.argv.slice(2);
 const commands: Record<string, () => Promise<void>> = {
@@ -12,6 +13,7 @@ const commands: Record<string, () => Promise<void>> = {
   "pull-words": () => pullWords(),
   align: () => alignCorpus(),
   questions: () => fillQuestionSpans(),
+  "wer-compare": () => werCompare(),
 };
 const run = cmd ? commands[cmd] : undefined;
 if (!run) {
