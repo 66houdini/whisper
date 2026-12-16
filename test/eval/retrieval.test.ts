@@ -28,3 +28,22 @@ describe("retrieval scoring", () => {
     expect(r.vector.best.find((b) => b.id === "q3")!.score).toBeCloseTo(1 / Math.sqrt(3), 12);
   });
 });
+
+describe("threshold table", () => {
+  it("counts answerable questions lost and unanswerable ones caught at each threshold, and recommends the best net, lowest on ties", async () => {
+    const { thresholdTable } = await import("../../eval/retrieval");
+    const best = [
+      { id: "a1", kind: "answerable" as const, score: 0.9 },
+      { id: "a2", kind: "answerable" as const, score: 0.8 },
+      { id: "o1", kind: "offtopic" as const, score: 0.3 },
+      { id: "n1", kind: "nearmiss" as const, score: 0.85 },
+    ];
+    const t = thresholdTable(best);
+    expect(t.rows.find((r) => r.threshold === 0.8)).toEqual({ threshold: 0.8, answerableLost: 0, offtopicCaught: 1, nearmissCaught: 0 });
+    expect(t.rows.find((r) => r.threshold === 0.9)).toEqual({ threshold: 0.9, answerableLost: 1, offtopicCaught: 1, nearmissCaught: 1 });
+    expect(t.recommended).toBe(0.8);
+    expect(t.byKind.answerable.min).toBe(0.8);
+    expect(t.byKind.answerable.median).toBeCloseTo(0.85, 12);
+    expect(t.byKind.answerable.max).toBe(0.9);
+  });
+});

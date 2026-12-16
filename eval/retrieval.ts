@@ -87,3 +87,35 @@ export async function scoreVariant(chunks: readonly GlobalChunk[], questions: re
   reranked.metrics = metricsOf(reranked.ranks, chunks);
   return { vector, rerank: reranked };
 }
+
+export interface ThresholdRow {
+  threshold: number;
+  answerableLost: number;
+  offtopicCaught: number;
+  nearmissCaught: number;
+}
+
+const summary = (xs: number[]) => {
+  const s = [...xs].sort((a, b) => a - b);
+  const mid = s.length / 2;
+  return { min: s[0]!, median: s.length % 2 ? s[Math.floor(mid)]! : (s[mid - 1]! + s[mid]!) / 2, max: s[s.length - 1]! };
+};
+
+/**
+ * A gate passes a question when its top-1 score is at least the threshold. For each candidate threshold
+ * (every observed score): answerable questions it would turn away, and unanswerable ones it would catch.
+ * The recommendation maximises caught minus lost, lowest threshold on ties. It is fitted on these
+ * questions, so it is not an out-of-sample measurement.
+ */
+export function thresholdTable(best: readonly ModeResult["best"][number][]): { rows: ThresholdRow[]; recommended: number; byKind: Record<Question["kind"], { min: number; median: number; max: number }> } {
+  const candidates = [...new Set(best.map((b) => b.score))].sort((a, b) => a - b);
+  const below = (kind: Question["kind"], t: number) => best.filter((b) => b.kind === kind && b.score < t).length;
+  const rows = candidates.map((t) => ({ threshold: t, answerableLost: below("answerable", t), offtopicCaught: below("offtopic", t), nearmissCaught: below("nearmiss", t) }));
+  let recommended = rows[0]!;
+  for (const r of rows) {
+    const net = (x: ThresholdRow) => x.offtopicCaught + x.nearmissCaught - x.answerableLost;
+    if (net(r) > net(recommended)) recommended = r;
+  }
+  const byKind = Object.fromEntries((["answerable", "offtopic", "nearmiss"] as const).map((k) => [k, summary(best.filter((b) => b.kind === k).map((b) => b.score))])) as Record<Question["kind"], { min: number; median: number; max: number }>;
+  return { rows, recommended: recommended.threshold, byKind };
+}
