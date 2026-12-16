@@ -94,7 +94,7 @@ export async function runRealPath(opts: { answersOnly: boolean; leftN: number })
 
   const largest = corpus.map((c) => ({ id: c.id, words: readFileSync(`eval/texts/${c.id}.txt`, "utf8").split(/\s+/).length })).sort((a, b) => b.words - a.words)[0]!.id;
   const FAITH = "eval/results/faithfulness.json";
-  const answers: { id: string }[] = existsSync(FAITH) ? (JSON.parse(readFileSync(FAITH, "utf8")) as { answers: { id: string }[] }).answers : [];
+  const answers: ({ id: string } & Record<string, unknown>)[] = existsSync(FAITH) ? (JSON.parse(readFileSync(FAITH, "utf8")) as { answers: ({ id: string } & Record<string, unknown>)[] }).answers : [];
   const save = () => writeFileSync(FAITH, JSON.stringify({ labelsBy: "pending: Claude labels each citation, the owner reviews", answers }, null, 2) + "\n");
   for (const q of faithfulnessPicks(questions, largest)) {
     if (answers.some((a) => a.id === q.id)) continue;
