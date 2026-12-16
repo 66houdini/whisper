@@ -4,6 +4,7 @@ import { fetchCorpus } from "./fetch";
 import { ingestItem } from "./ingest";
 import { pullWords } from "./pull-words";
 import { fillQuestionSpans } from "./questions";
+import { runRealPath } from "./real-path";
 import { runRetrieval } from "./retrieval-run";
 import { werCompare } from "./wer-compare";
 
@@ -16,6 +17,7 @@ const commands: Record<string, () => Promise<void>> = {
   questions: () => fillQuestionSpans(),
   "wer-compare": () => werCompare(),
   retrieval: () => runRetrieval(),
+  "real-path": () => runRealPath(),
 };
 const run = cmd ? commands[cmd] : undefined;
 if (!run) {
