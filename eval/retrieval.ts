@@ -68,15 +68,16 @@ function metricsOf(ranks: (number | null)[], chunks: readonly GlobalChunk[]): Me
 export async function scoreVariant(chunks: readonly GlobalChunk[], questions: readonly Question[], ops: RetrievalOps, rerankDepth = 20): Promise<{ vector: ModeResult; rerank: ModeResult }> {
   const chunkVectors = await ops.embed(chunks.map((c) => c.chunk.text));
   const questionVectors = await ops.embed(questions.map((q) => q.question));
+  // rerankDepth 0 is vector-only: no reranker calls; rerank results are then empty.
   const vector: ModeResult = { ranks: [], metrics: undefined as never, best: [] };
   const reranked: ModeResult = { ranks: [], metrics: undefined as never, best: [] };
   for (const [qi, q] of questions.entries()) {
     const byCosine = chunks.map((c, i) => ({ gid: c.gid, score: cosine(questionVectors[qi]!, chunkVectors[i]!) })).sort((a, b) => b.score - a.score || a.gid - b.gid);
     const top = byCosine.slice(0, rerankDepth);
-    const scores = await ops.rerank(q.question, top.map((t) => chunks.find((c) => c.gid === t.gid)!.chunk.text));
+    const scores = top.length === 0 ? [] : await ops.rerank(q.question, top.map((t) => chunks.find((c) => c.gid === t.gid)!.chunk.text));
     const byRerank = top.map((t, i) => ({ gid: t.gid, score: scores[i]! })).sort((a, b) => b.score - a.score || a.gid - b.gid);
     vector.best.push({ id: q.id, kind: q.kind, score: byCosine[0]!.score });
-    reranked.best.push({ id: q.id, kind: q.kind, score: byRerank[0]!.score });
+    reranked.best.push({ id: q.id, kind: q.kind, score: byRerank[0]?.score ?? Number.NaN });
     if (q.kind !== "answerable") continue;
     const own = chunks.filter((c) => c.item === q.item).map((c) => ({ ...c.chunk, index: c.gid }));
     const relevant = relevantChunk(own, q.spanStartSec!, q.spanEndSec!);
