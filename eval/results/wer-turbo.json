@@ -1,0 +1,61 @@
+{
+  "normalisation": "eval/lib/normalise.ts",
+  "region": "first to last run of 5+ matched words (eval/lib/regions.ts)",
+  "items": [
+    {
+      "id": "leopard",
+      "regionStartSec": 18.839999999999996,
+      "regionEndSec": 527.12,
+      "audioCovered": 0.9395194085027727,
+      "bookWordsInRegion": 1601,
+      "matchedShare": 0.9750156152404748,
+      "wer": 0.02873204247345409,
+      "substitutions": 30,
+      "deletions": 10,
+      "insertions": 6,
+      "refWords": 1601
+    },
+    {
+      "id": "warprayer",
+      "regionStartSec": 18.759999999999998,
+      "regionEndSec": 543.22,
+      "audioCovered": 0.9415798922800719,
+      "bookWordsInRegion": 1300,
+      "matchedShare": 0.9869230769230769,
+      "wer": 0.016153846153846154,
+      "substitutions": 9,
+      "deletions": 8,
+      "insertions": 4,
+      "refWords": 1300
+    },
+    {
+      "id": "packletide",
+      "regionStartSec": 20.42,
+      "regionEndSec": 588.3,
+      "audioCovered": 0.9464666666666667,
+      "bookWordsInRegion": 1329,
+      "matchedShare": 0.9721595184349134,
+      "wer": 0.03310759969902182,
+      "substitutions": 32,
+      "deletions": 5,
+      "insertions": 7,
+      "refWords": 1329
+    },
+    {
+      "id": "aow",
+      "regionStartSec": 0.7199999999999995,
+      "regionEndSec": 118.54,
+      "audioCovered": 0.9818333333333334,
+      "bookWordsInRegion": 268,
+      "matchedShare": 0.9440298507462687,
+      "wer": 0.055970149253731345,
+      "substitutions": 1,
+      "deletions": 14,
+      "insertions": 0,
+      "refWords": 268
+    }
+  ],
+  "corpusWer": 0.028012449977767896,
+  "errors": 126,
+  "refWords": 4498
+}

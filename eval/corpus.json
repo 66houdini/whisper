@@ -67,8 +67,9 @@
     "textUrl": "https://www.gutenberg.org/cache/epub/132/pg132.txt",
     "textStart": "1. Sun Tzŭ said: The art of war is of vital importance",
     "textEnd": "Chapter II. WAGING WAR",
-    "textSha256": "cfd949e177db1769757b5b2fa19378faf5399c84b9653dfaaeee03ebed42a643",
+    "textSha256": "6c6016d4861b884fd2eeba7d7b13878a438af12eb6d1c647ebf1956f94096d21",
     "licence": "Public domain (LibriVox recording; Project Gutenberg text)",
-    "jobId": "j_5297e78c770771e9f6281e2d19270df6"
+    "jobId": "j_5297e78c770771e9f6281e2d19270df6",
+    "omitCommentary": true
   }
 ]

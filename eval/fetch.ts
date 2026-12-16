@@ -28,6 +28,17 @@ export function extractSection(book: string, start: string, end: string): string
   return text.slice(i, j).trimEnd() + "\n";
 }
 
+/** A translator's bracketed notes (across lines) and leading paragraph numbers, removed. */
+export function stripCommentary(text: string): string {
+  let out = text;
+  // Innermost notes first, so a note quoting another bracket goes whole.
+  for (let prev = ""; prev !== out; ) {
+    prev = out;
+    out = out.replace(/\[[^[\]]*\]\n?/g, "");
+  }
+  return out.replace(/^\d+(?:,\s*\d+)*\.\s+/gm, "").replace(/\n{3,}/g, "\n\n");
+}
+
 export async function fetchCorpus(record: boolean): Promise<void> {
   const corpus = JSON.parse(readFileSync(CORPUS, "utf8")) as CorpusItem[];
   mkdirSync("spike/audio/eval", { recursive: true });
@@ -43,7 +54,8 @@ export async function fetchCorpus(record: boolean): Promise<void> {
       if (c.cut) execFileSync("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", ...cut, "-i", src, "-ac", "1", "-ar", "16000", "-b:a", "32k", audioPath(c.id)]);
       else writeFileSync(audioPath(c.id), readFileSync(src));
     }
-    const section = extractSection(new TextDecoder().decode(await download(c.textUrl)), c.textStart, c.textEnd);
+    const raw = extractSection(new TextDecoder().decode(await download(c.textUrl)), c.textStart, c.textEnd);
+    const section = c.omitCommentary ? stripCommentary(raw) : raw;
     if (c.textSha256 === "" && record) c.textSha256 = sha256(section);
     else if (sha256(section) !== c.textSha256) throw new Error(`${c.id}: book text changed upstream (SHA-256 ${sha256(section)})`);
     writeFileSync(`eval/texts/${c.id}.txt`, section);

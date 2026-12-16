@@ -30,9 +30,31 @@ describe("corpus.json", () => {
     const { createHash } = await import("node:crypto");
     for (const c of corpus) {
       const text = readFileSync(`eval/texts/${c.id}.txt`, "utf8");
-      expect(text.startsWith(c.textStart)).toBe(true);
+      const { stripCommentary } = await import("../../eval/fetch");
+      expect(text.startsWith(c.omitCommentary ? stripCommentary(c.textStart) : c.textStart)).toBe(true);
       expect(text.includes(c.textEnd)).toBe(false);
       expect(createHash("sha256").update(text).digest("hex")).toBe(c.textSha256);
     }
+  });
+});
+
+describe("omitting a translator's commentary", () => {
+  it("aow's committed text has no bracketed commentary and no paragraph numbers, as the reader reads it", () => {
+    const aow = corpus.find((c) => c.id === "aow")!;
+    expect(aow.omitCommentary).toBe(true);
+    const text = readFileSync("eval/texts/aow.txt", "utf8");
+    expect(text).not.toMatch(/[[\]]/);
+    expect(text).not.toMatch(/^\d+\.\s/m);
+    expect(text.startsWith("Sun Tzŭ said: The art of war is of vital importance")).toBe(true);
+  });
+
+  it("stripCommentary removes nested notes and joint paragraph numbers like \"5, 6.\"", async () => {
+    const { stripCommentary } = await import("../../eval/fetch");
+    expect(stripCommentary("5, 6. Law.\n[Outer [inner] note.]\n\nNext.\n")).toBe("Law.\n\nNext.\n");
+  });
+
+  it("stripCommentary removes bracketed notes across lines and leading paragraph numbers", async () => {
+    const { stripCommentary } = await import("../../eval/fetch");
+    expect(stripCommentary("1. Sun said: war.\n[A note\nover lines.]\n\n2. These are five.\n")).toBe("Sun said: war.\n\nThese are five.\n");
   });
 });

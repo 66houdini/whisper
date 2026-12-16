@@ -14,9 +14,9 @@ describe("normaliseWords", () => {
   it("normaliseWords: digits, ordinals, apostrophes and dashes", () => {
     expect(normaliseWords("Chapter 4 — the 1st of 20 men; don't")).toEqual(["chapter", "four", "the", "first", "of", "twenty", "men", "don't"]);
   });
-  it("curly apostrophes, hyphenated words, compound numbers and letters with diacritics", () => {
+  it("curly apostrophes, hyphenated words, compound numbers, and diacritics dropped", () => {
     expect(normaliseWords("Leopard Man’s far-away 25 Tzŭ “Mrs. Packletide's” 105")).toEqual([
-      "leopard", "man's", "far", "away", "twenty", "five", "tzŭ", "mrs", "packletide's", "one", "hundred", "five",
+      "leopard", "man's", "far", "away", "twenty", "five", "tzu", "mrs", "packletide's", "one", "hundred", "five",
     ]);
   });
   it("spelled-out and written numbers normalise alike", () => {

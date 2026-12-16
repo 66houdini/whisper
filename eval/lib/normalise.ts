@@ -1,5 +1,5 @@
 /**
- * WER normalisation (M7), applied to reference and hypothesis alike: lowercase; punctuation removed,
+ * WER normalisation (M7), applied to reference and hypothesis alike: diacritics dropped ("Tzŭ" = "Tzu"); lowercase; punctuation removed,
  * keeping apostrophes inside words; dashes split words; integers 0–9999 and ordinals 1st–99th written
  * as words, so "21st" and "twenty-first" both become ["twenty", "first"]. Larger numbers stay digits.
  */
@@ -24,6 +24,8 @@ function ordinalWords(n: number): string[] {
 export function normaliseWords(text: string): string[] {
   const cleaned = text
     .replace(/[\u2018\u2019\u02bc]/g, "'")
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
     .toLowerCase()
     .replace(/[^\p{L}\p{N}'\s]/gu, " ");
   const out: string[] = [];

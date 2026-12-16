@@ -20,6 +20,8 @@ export interface CorpusItem {
   /** ...and stops just before the first occurrence of this one. */
   textEnd: string;
   textSha256: string;
+  /** Drop bracketed translator's notes and paragraph numbers, which the reader does not read aloud. */
+  omitCommentary?: boolean;
   licence: string;
   jobId: string | null;
 }
