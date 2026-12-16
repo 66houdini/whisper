@@ -9,5 +9,27 @@
     "spentN": 457.294,
     "readyAfterSec": 697,
     "day": "2026-12-15"
+  },
+  {
+    "id": "warprayer",
+    "jobId": "j_3338d7e31f7aebd0b52c3603bcbdb9f4",
+    "seconds": 557,
+    "estimateN": 632.94,
+    "committedBeforeN": 0,
+    "committedAfterN": 466.425,
+    "spentN": 466.425,
+    "readyAfterSec": 769,
+    "day": "2026-12-16"
+  },
+  {
+    "id": "packletide",
+    "jobId": "j_8e9320242b97ca87c30ec9f2ff57cb3d",
+    "seconds": 600,
+    "estimateN": 682.96,
+    "committedBeforeN": 466.425,
+    "committedAfterN": 967.79,
+    "spentN": 501.36499999999995,
+    "readyAfterSec": 482,
+    "day": "2026-12-16"
   }
 ]
