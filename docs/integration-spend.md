@@ -39,3 +39,6 @@ Cause of the end-to-end failures in runs 262fc152 and 3eef60ee, found 2026-12-02
 | 2026-12-16 00:34 | 6da475f9 (M7 wer-compare) | 526.62 | 526.62 |
 | 2026-12-16 00:45 | 255fa53d (M7 retrieval sentence) | 521.28 | 208.04 |
 | 2026-12-16 00:45 | 99454280 (M7 retrieval tokens) | 0.00 | 0.00 |
+| 2026-12-16 00:52 | bad587ab (M7 retrieval sentence) | 171.04 | 44.45 |
+| 2026-12-16 00:52 | e7dad4ed (M7 retrieval tokens) | 152.36 | 38.73 |
+| 2026-12-16 00:52 | 6e2f3bbd (M7 retrieval time) | 152.40 | 36.16 |

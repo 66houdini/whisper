@@ -1,0 +1,1157 @@
+{
+  "note": "Fitted on the same 60 questions the retrieval scores are reported on; not an out-of-sample measurement.",
+  "variants": {
+    "sentence-vector-only": {
+      "vector": {
+        "rows": [
+          {
+            "threshold": 0.4465680809792296,
+            "answerableLost": 0,
+            "offtopicCaught": 0,
+            "nearmissCaught": 0
+          },
+          {
+            "threshold": 0.49592700848426546,
+            "answerableLost": 0,
+            "offtopicCaught": 1,
+            "nearmissCaught": 0
+          },
+          {
+            "threshold": 0.5148310820862565,
+            "answerableLost": 0,
+            "offtopicCaught": 2,
+            "nearmissCaught": 0
+          },
+          {
+            "threshold": 0.5359908252223415,
+            "answerableLost": 0,
+            "offtopicCaught": 3,
+            "nearmissCaught": 0
+          },
+          {
+            "threshold": 0.5422130509060563,
+            "answerableLost": 0,
+            "offtopicCaught": 4,
+            "nearmissCaught": 0
+          },
+          {
+            "threshold": 0.5845622706672632,
+            "answerableLost": 0,
+            "offtopicCaught": 5,
+            "nearmissCaught": 0
+          },
+          {
+            "threshold": 0.5919161293323804,
+            "answerableLost": 1,
+            "offtopicCaught": 5,
+            "nearmissCaught": 0
+          },
+          {
+            "threshold": 0.6021617359133132,
+            "answerableLost": 2,
+            "offtopicCaught": 5,
+            "nearmissCaught": 0
+          },
+          {
+            "threshold": 0.6259277449702187,
+            "answerableLost": 3,
+            "offtopicCaught": 5,
+            "nearmissCaught": 0
+          },
+          {
+            "threshold": 0.6267380053827963,
+            "answerableLost": 3,
+            "offtopicCaught": 5,
+            "nearmissCaught": 1
+          },
+          {
+            "threshold": 0.6288818339754223,
+            "answerableLost": 4,
+            "offtopicCaught": 5,
+            "nearmissCaught": 1
+          },
+          {
+            "threshold": 0.6320790676520688,
+            "answerableLost": 5,
+            "offtopicCaught": 5,
+            "nearmissCaught": 1
+          },
+          {
+            "threshold": 0.6409655424750582,
+            "answerableLost": 6,
+            "offtopicCaught": 5,
+            "nearmissCaught": 1
+          },
+          {
+            "threshold": 0.6477917696345414,
+            "answerableLost": 7,
+            "offtopicCaught": 5,
+            "nearmissCaught": 1
+          },
+          {
+            "threshold": 0.6495179549462999,
+            "answerableLost": 7,
+            "offtopicCaught": 5,
+            "nearmissCaught": 2
+          },
+          {
+            "threshold": 0.6679831642830436,
+            "answerableLost": 8,
+            "offtopicCaught": 5,
+            "nearmissCaught": 2
+          },
+          {
+            "threshold": 0.6684198992932783,
+            "answerableLost": 8,
+            "offtopicCaught": 5,
+            "nearmissCaught": 3
+          },
+          {
+            "threshold": 0.6720730248704345,
+            "answerableLost": 9,
+            "offtopicCaught": 5,
+            "nearmissCaught": 3
+          },
+          {
+            "threshold": 0.682894511182269,
+            "answerableLost": 10,
+            "offtopicCaught": 5,
+            "nearmissCaught": 3
+          },
+          {
+            "threshold": 0.6887806819628967,
+            "answerableLost": 11,
+            "offtopicCaught": 5,
+            "nearmissCaught": 3
+          },
+          {
+            "threshold": 0.6893912343418925,
+            "answerableLost": 12,
+            "offtopicCaught": 5,
+            "nearmissCaught": 3
+          },
+          {
+            "threshold": 0.6900278657445532,
+            "answerableLost": 13,
+            "offtopicCaught": 5,
+            "nearmissCaught": 3
+          },
+          {
+            "threshold": 0.6901732907059983,
+            "answerableLost": 14,
+            "offtopicCaught": 5,
+            "nearmissCaught": 3
+          },
+          {
+            "threshold": 0.6901864036123244,
+            "answerableLost": 15,
+            "offtopicCaught": 5,
+            "nearmissCaught": 3
+          },
+          {
+            "threshold": 0.6908088057826035,
+            "answerableLost": 16,
+            "offtopicCaught": 5,
+            "nearmissCaught": 3
+          },
+          {
+            "threshold": 0.6919775523562978,
+            "answerableLost": 17,
+            "offtopicCaught": 5,
+            "nearmissCaught": 3
+          },
+          {
+            "threshold": 0.6956413619671646,
+            "answerableLost": 18,
+            "offtopicCaught": 5,
+            "nearmissCaught": 3
+          },
+          {
+            "threshold": 0.6983147224011187,
+            "answerableLost": 18,
+            "offtopicCaught": 5,
+            "nearmissCaught": 4
+          },
+          {
+            "threshold": 0.7013897447108031,
+            "answerableLost": 19,
+            "offtopicCaught": 5,
+            "nearmissCaught": 4
+          },
+          {
+            "threshold": 0.7048898129245921,
+            "answerableLost": 20,
+            "offtopicCaught": 5,
+            "nearmissCaught": 4
+          },
+          {
+            "threshold": 0.7071018557786073,
+            "answerableLost": 21,
+            "offtopicCaught": 5,
+            "nearmissCaught": 4
+          },
+          {
+            "threshold": 0.7075276868822215,
+            "answerableLost": 22,
+            "offtopicCaught": 5,
+            "nearmissCaught": 4
+          },
+          {
+            "threshold": 0.7166682065066423,
+            "answerableLost": 23,
+            "offtopicCaught": 5,
+            "nearmissCaught": 4
+          },
+          {
+            "threshold": 0.7189537376127423,
+            "answerableLost": 24,
+            "offtopicCaught": 5,
+            "nearmissCaught": 4
+          },
+          {
+            "threshold": 0.7193447476617164,
+            "answerableLost": 25,
+            "offtopicCaught": 5,
+            "nearmissCaught": 4
+          },
+          {
+            "threshold": 0.7209131917443852,
+            "answerableLost": 26,
+            "offtopicCaught": 5,
+            "nearmissCaught": 4
+          },
+          {
+            "threshold": 0.722786082737031,
+            "answerableLost": 27,
+            "offtopicCaught": 5,
+            "nearmissCaught": 4
+          },
+          {
+            "threshold": 0.7237438207552054,
+            "answerableLost": 28,
+            "offtopicCaught": 5,
+            "nearmissCaught": 4
+          },
+          {
+            "threshold": 0.7238356944949041,
+            "answerableLost": 29,
+            "offtopicCaught": 5,
+            "nearmissCaught": 4
+          },
+          {
+            "threshold": 0.732844106776618,
+            "answerableLost": 30,
+            "offtopicCaught": 5,
+            "nearmissCaught": 4
+          },
+          {
+            "threshold": 0.7343593663333919,
+            "answerableLost": 31,
+            "offtopicCaught": 5,
+            "nearmissCaught": 4
+          },
+          {
+            "threshold": 0.7371155143094282,
+            "answerableLost": 32,
+            "offtopicCaught": 5,
+            "nearmissCaught": 4
+          },
+          {
+            "threshold": 0.737762432726846,
+            "answerableLost": 33,
+            "offtopicCaught": 5,
+            "nearmissCaught": 4
+          },
+          {
+            "threshold": 0.7413085537458313,
+            "answerableLost": 34,
+            "offtopicCaught": 5,
+            "nearmissCaught": 4
+          },
+          {
+            "threshold": 0.7428072327086426,
+            "answerableLost": 35,
+            "offtopicCaught": 5,
+            "nearmissCaught": 4
+          },
+          {
+            "threshold": 0.7434590943705128,
+            "answerableLost": 36,
+            "offtopicCaught": 5,
+            "nearmissCaught": 4
+          },
+          {
+            "threshold": 0.7466104196243082,
+            "answerableLost": 37,
+            "offtopicCaught": 5,
+            "nearmissCaught": 4
+          },
+          {
+            "threshold": 0.7481151823526772,
+            "answerableLost": 38,
+            "offtopicCaught": 5,
+            "nearmissCaught": 4
+          },
+          {
+            "threshold": 0.7485034814947708,
+            "answerableLost": 39,
+            "offtopicCaught": 5,
+            "nearmissCaught": 4
+          },
+          {
+            "threshold": 0.7541406654686481,
+            "answerableLost": 40,
+            "offtopicCaught": 5,
+            "nearmissCaught": 4
+          },
+          {
+            "threshold": 0.7584532651762924,
+            "answerableLost": 41,
+            "offtopicCaught": 5,
+            "nearmissCaught": 4
+          },
+          {
+            "threshold": 0.7591959706176582,
+            "answerableLost": 42,
+            "offtopicCaught": 5,
+            "nearmissCaught": 4
+          },
+          {
+            "threshold": 0.7705010889352736,
+            "answerableLost": 42,
+            "offtopicCaught": 5,
+            "nearmissCaught": 5
+          },
+          {
+            "threshold": 0.7783238041777287,
+            "answerableLost": 43,
+            "offtopicCaught": 5,
+            "nearmissCaught": 5
+          },
+          {
+            "threshold": 0.7828114876215873,
+            "answerableLost": 44,
+            "offtopicCaught": 5,
+            "nearmissCaught": 5
+          },
+          {
+            "threshold": 0.789968151242359,
+            "answerableLost": 45,
+            "offtopicCaught": 5,
+            "nearmissCaught": 5
+          },
+          {
+            "threshold": 0.7906115559526923,
+            "answerableLost": 46,
+            "offtopicCaught": 5,
+            "nearmissCaught": 5
+          },
+          {
+            "threshold": 0.7939665583583025,
+            "answerableLost": 47,
+            "offtopicCaught": 5,
+            "nearmissCaught": 5
+          },
+          {
+            "threshold": 0.8149941748828086,
+            "answerableLost": 48,
+            "offtopicCaught": 5,
+            "nearmissCaught": 5
+          },
+          {
+            "threshold": 0.8325921638226946,
+            "answerableLost": 49,
+            "offtopicCaught": 5,
+            "nearmissCaught": 5
+          }
+        ],
+        "recommended": 0.5845622706672632,
+        "byKind": {
+          "answerable": {
+            "min": 0.5845622706672632,
+            "median": 0.7191492426372293,
+            "max": 0.8325921638226946
+          },
+          "offtopic": {
+            "min": 0.4465680809792296,
+            "median": 0.5148310820862565,
+            "max": 0.5422130509060563
+          },
+          "nearmiss": {
+            "min": 0.6259277449702187,
+            "median": 0.6679831642830436,
+            "max": 0.7591959706176582
+          }
+        }
+      }
+    },
+    "tokens-vector-only": {
+      "vector": {
+        "rows": [
+          {
+            "threshold": 0.4274177705825468,
+            "answerableLost": 0,
+            "offtopicCaught": 0,
+            "nearmissCaught": 0
+          },
+          {
+            "threshold": 0.4941088196965629,
+            "answerableLost": 0,
+            "offtopicCaught": 1,
+            "nearmissCaught": 0
+          },
+          {
+            "threshold": 0.4993575390687363,
+            "answerableLost": 0,
+            "offtopicCaught": 2,
+            "nearmissCaught": 0
+          },
+          {
+            "threshold": 0.529259722503238,
+            "answerableLost": 0,
+            "offtopicCaught": 3,
+            "nearmissCaught": 0
+          },
+          {
+            "threshold": 0.5524374508675697,
+            "answerableLost": 0,
+            "offtopicCaught": 4,
+            "nearmissCaught": 0
+          },
+          {
+            "threshold": 0.5831333189614527,
+            "answerableLost": 0,
+            "offtopicCaught": 5,
+            "nearmissCaught": 0
+          },
+          {
+            "threshold": 0.6140112227472619,
+            "answerableLost": 1,
+            "offtopicCaught": 5,
+            "nearmissCaught": 0
+          },
+          {
+            "threshold": 0.6163457327414233,
+            "answerableLost": 2,
+            "offtopicCaught": 5,
+            "nearmissCaught": 0
+          },
+          {
+            "threshold": 0.6209800763869076,
+            "answerableLost": 3,
+            "offtopicCaught": 5,
+            "nearmissCaught": 0
+          },
+          {
+            "threshold": 0.6283774456308427,
+            "answerableLost": 4,
+            "offtopicCaught": 5,
+            "nearmissCaught": 0
+          },
+          {
+            "threshold": 0.6311837036962151,
+            "answerableLost": 5,
+            "offtopicCaught": 5,
+            "nearmissCaught": 0
+          },
+          {
+            "threshold": 0.635479514346033,
+            "answerableLost": 5,
+            "offtopicCaught": 5,
+            "nearmissCaught": 1
+          },
+          {
+            "threshold": 0.6489461440540818,
+            "answerableLost": 6,
+            "offtopicCaught": 5,
+            "nearmissCaught": 1
+          },
+          {
+            "threshold": 0.6534543403408294,
+            "answerableLost": 7,
+            "offtopicCaught": 5,
+            "nearmissCaught": 1
+          },
+          {
+            "threshold": 0.6583067856489558,
+            "answerableLost": 8,
+            "offtopicCaught": 5,
+            "nearmissCaught": 1
+          },
+          {
+            "threshold": 0.6595587554142365,
+            "answerableLost": 9,
+            "offtopicCaught": 5,
+            "nearmissCaught": 1
+          },
+          {
+            "threshold": 0.6661042463285162,
+            "answerableLost": 10,
+            "offtopicCaught": 5,
+            "nearmissCaught": 1
+          },
+          {
+            "threshold": 0.6755566373108821,
+            "answerableLost": 10,
+            "offtopicCaught": 5,
+            "nearmissCaught": 2
+          },
+          {
+            "threshold": 0.6816136893431005,
+            "answerableLost": 11,
+            "offtopicCaught": 5,
+            "nearmissCaught": 2
+          },
+          {
+            "threshold": 0.6846930300076741,
+            "answerableLost": 12,
+            "offtopicCaught": 5,
+            "nearmissCaught": 2
+          },
+          {
+            "threshold": 0.6868098731857373,
+            "answerableLost": 12,
+            "offtopicCaught": 5,
+            "nearmissCaught": 3
+          },
+          {
+            "threshold": 0.6885904159534709,
+            "answerableLost": 13,
+            "offtopicCaught": 5,
+            "nearmissCaught": 3
+          },
+          {
+            "threshold": 0.6886345800112246,
+            "answerableLost": 14,
+            "offtopicCaught": 5,
+            "nearmissCaught": 3
+          },
+          {
+            "threshold": 0.690208588283711,
+            "answerableLost": 15,
+            "offtopicCaught": 5,
+            "nearmissCaught": 3
+          },
+          {
+            "threshold": 0.6905314137482239,
+            "answerableLost": 16,
+            "offtopicCaught": 5,
+            "nearmissCaught": 3
+          },
+          {
+            "threshold": 0.6943322129599135,
+            "answerableLost": 17,
+            "offtopicCaught": 5,
+            "nearmissCaught": 3
+          },
+          {
+            "threshold": 0.6949341753935645,
+            "answerableLost": 18,
+            "offtopicCaught": 5,
+            "nearmissCaught": 3
+          },
+          {
+            "threshold": 0.6965069314701369,
+            "answerableLost": 19,
+            "offtopicCaught": 5,
+            "nearmissCaught": 3
+          },
+          {
+            "threshold": 0.7012305970535937,
+            "answerableLost": 19,
+            "offtopicCaught": 5,
+            "nearmissCaught": 4
+          },
+          {
+            "threshold": 0.7027909506750193,
+            "answerableLost": 20,
+            "offtopicCaught": 5,
+            "nearmissCaught": 4
+          },
+          {
+            "threshold": 0.7049796061995155,
+            "answerableLost": 21,
+            "offtopicCaught": 5,
+            "nearmissCaught": 4
+          },
+          {
+            "threshold": 0.7095056741333277,
+            "answerableLost": 22,
+            "offtopicCaught": 5,
+            "nearmissCaught": 4
+          },
+          {
+            "threshold": 0.7140069883945735,
+            "answerableLost": 23,
+            "offtopicCaught": 5,
+            "nearmissCaught": 4
+          },
+          {
+            "threshold": 0.7178244516742451,
+            "answerableLost": 24,
+            "offtopicCaught": 5,
+            "nearmissCaught": 4
+          },
+          {
+            "threshold": 0.7188736803125492,
+            "answerableLost": 25,
+            "offtopicCaught": 5,
+            "nearmissCaught": 4
+          },
+          {
+            "threshold": 0.7197443923812882,
+            "answerableLost": 26,
+            "offtopicCaught": 5,
+            "nearmissCaught": 4
+          },
+          {
+            "threshold": 0.7206044257525513,
+            "answerableLost": 27,
+            "offtopicCaught": 5,
+            "nearmissCaught": 4
+          },
+          {
+            "threshold": 0.7225468155328885,
+            "answerableLost": 28,
+            "offtopicCaught": 5,
+            "nearmissCaught": 4
+          },
+          {
+            "threshold": 0.7231965912775468,
+            "answerableLost": 29,
+            "offtopicCaught": 5,
+            "nearmissCaught": 4
+          },
+          {
+            "threshold": 0.7303198129230409,
+            "answerableLost": 30,
+            "offtopicCaught": 5,
+            "nearmissCaught": 4
+          },
+          {
+            "threshold": 0.7364756550539613,
+            "answerableLost": 31,
+            "offtopicCaught": 5,
+            "nearmissCaught": 4
+          },
+          {
+            "threshold": 0.7381054401586953,
+            "answerableLost": 32,
+            "offtopicCaught": 5,
+            "nearmissCaught": 4
+          },
+          {
+            "threshold": 0.7422633987487718,
+            "answerableLost": 33,
+            "offtopicCaught": 5,
+            "nearmissCaught": 4
+          },
+          {
+            "threshold": 0.744257440048905,
+            "answerableLost": 34,
+            "offtopicCaught": 5,
+            "nearmissCaught": 4
+          },
+          {
+            "threshold": 0.744922426508673,
+            "answerableLost": 35,
+            "offtopicCaught": 5,
+            "nearmissCaught": 4
+          },
+          {
+            "threshold": 0.7464065289550401,
+            "answerableLost": 36,
+            "offtopicCaught": 5,
+            "nearmissCaught": 4
+          },
+          {
+            "threshold": 0.7466835803369508,
+            "answerableLost": 37,
+            "offtopicCaught": 5,
+            "nearmissCaught": 4
+          },
+          {
+            "threshold": 0.7472337364994123,
+            "answerableLost": 38,
+            "offtopicCaught": 5,
+            "nearmissCaught": 4
+          },
+          {
+            "threshold": 0.7528441488216514,
+            "answerableLost": 39,
+            "offtopicCaught": 5,
+            "nearmissCaught": 4
+          },
+          {
+            "threshold": 0.7590525969219961,
+            "answerableLost": 40,
+            "offtopicCaught": 5,
+            "nearmissCaught": 4
+          },
+          {
+            "threshold": 0.7602676502822394,
+            "answerableLost": 41,
+            "offtopicCaught": 5,
+            "nearmissCaught": 4
+          },
+          {
+            "threshold": 0.7612953838710593,
+            "answerableLost": 41,
+            "offtopicCaught": 5,
+            "nearmissCaught": 5
+          },
+          {
+            "threshold": 0.7631857054561295,
+            "answerableLost": 42,
+            "offtopicCaught": 5,
+            "nearmissCaught": 5
+          },
+          {
+            "threshold": 0.7653741747948022,
+            "answerableLost": 43,
+            "offtopicCaught": 5,
+            "nearmissCaught": 5
+          },
+          {
+            "threshold": 0.7707053588967702,
+            "answerableLost": 44,
+            "offtopicCaught": 5,
+            "nearmissCaught": 5
+          },
+          {
+            "threshold": 0.772318704307343,
+            "answerableLost": 45,
+            "offtopicCaught": 5,
+            "nearmissCaught": 5
+          },
+          {
+            "threshold": 0.775527372217303,
+            "answerableLost": 46,
+            "offtopicCaught": 5,
+            "nearmissCaught": 5
+          },
+          {
+            "threshold": 0.7758986175872866,
+            "answerableLost": 47,
+            "offtopicCaught": 5,
+            "nearmissCaught": 5
+          },
+          {
+            "threshold": 0.79999200980424,
+            "answerableLost": 48,
+            "offtopicCaught": 5,
+            "nearmissCaught": 5
+          },
+          {
+            "threshold": 0.8142715671227906,
+            "answerableLost": 49,
+            "offtopicCaught": 5,
+            "nearmissCaught": 5
+          }
+        ],
+        "recommended": 0.5831333189614527,
+        "byKind": {
+          "answerable": {
+            "min": 0.5831333189614527,
+            "median": 0.7183490659933971,
+            "max": 0.8142715671227906
+          },
+          "offtopic": {
+            "min": 0.4274177705825468,
+            "median": 0.4993575390687363,
+            "max": 0.5524374508675697
+          },
+          "nearmiss": {
+            "min": 0.6311837036962151,
+            "median": 0.6846930300076741,
+            "max": 0.7602676502822394
+          }
+        }
+      }
+    },
+    "time-vector-only": {
+      "vector": {
+        "rows": [
+          {
+            "threshold": 0.4432450385160497,
+            "answerableLost": 0,
+            "offtopicCaught": 0,
+            "nearmissCaught": 0
+          },
+          {
+            "threshold": 0.4941036038750208,
+            "answerableLost": 0,
+            "offtopicCaught": 1,
+            "nearmissCaught": 0
+          },
+          {
+            "threshold": 0.5028980961534708,
+            "answerableLost": 0,
+            "offtopicCaught": 2,
+            "nearmissCaught": 0
+          },
+          {
+            "threshold": 0.5346756033475714,
+            "answerableLost": 0,
+            "offtopicCaught": 3,
+            "nearmissCaught": 0
+          },
+          {
+            "threshold": 0.5392219231891762,
+            "answerableLost": 0,
+            "offtopicCaught": 4,
+            "nearmissCaught": 0
+          },
+          {
+            "threshold": 0.5990088914181807,
+            "answerableLost": 0,
+            "offtopicCaught": 5,
+            "nearmissCaught": 0
+          },
+          {
+            "threshold": 0.6050270743620697,
+            "answerableLost": 1,
+            "offtopicCaught": 5,
+            "nearmissCaught": 0
+          },
+          {
+            "threshold": 0.6309162389796426,
+            "answerableLost": 2,
+            "offtopicCaught": 5,
+            "nearmissCaught": 0
+          },
+          {
+            "threshold": 0.6330048621946782,
+            "answerableLost": 2,
+            "offtopicCaught": 5,
+            "nearmissCaught": 1
+          },
+          {
+            "threshold": 0.6339689351581186,
+            "answerableLost": 3,
+            "offtopicCaught": 5,
+            "nearmissCaught": 1
+          },
+          {
+            "threshold": 0.6350090773791426,
+            "answerableLost": 4,
+            "offtopicCaught": 5,
+            "nearmissCaught": 1
+          },
+          {
+            "threshold": 0.6427160168624247,
+            "answerableLost": 5,
+            "offtopicCaught": 5,
+            "nearmissCaught": 1
+          },
+          {
+            "threshold": 0.6506732302381497,
+            "answerableLost": 6,
+            "offtopicCaught": 5,
+            "nearmissCaught": 1
+          },
+          {
+            "threshold": 0.658814478961377,
+            "answerableLost": 7,
+            "offtopicCaught": 5,
+            "nearmissCaught": 1
+          },
+          {
+            "threshold": 0.6608411521425783,
+            "answerableLost": 7,
+            "offtopicCaught": 5,
+            "nearmissCaught": 2
+          },
+          {
+            "threshold": 0.6645255212554354,
+            "answerableLost": 8,
+            "offtopicCaught": 5,
+            "nearmissCaught": 2
+          },
+          {
+            "threshold": 0.6650698857319131,
+            "answerableLost": 9,
+            "offtopicCaught": 5,
+            "nearmissCaught": 2
+          },
+          {
+            "threshold": 0.666259717198236,
+            "answerableLost": 10,
+            "offtopicCaught": 5,
+            "nearmissCaught": 2
+          },
+          {
+            "threshold": 0.6700654185330616,
+            "answerableLost": 10,
+            "offtopicCaught": 5,
+            "nearmissCaught": 3
+          },
+          {
+            "threshold": 0.6743266744255191,
+            "answerableLost": 11,
+            "offtopicCaught": 5,
+            "nearmissCaught": 3
+          },
+          {
+            "threshold": 0.6797732112007455,
+            "answerableLost": 12,
+            "offtopicCaught": 5,
+            "nearmissCaught": 3
+          },
+          {
+            "threshold": 0.6945239453458061,
+            "answerableLost": 13,
+            "offtopicCaught": 5,
+            "nearmissCaught": 3
+          },
+          {
+            "threshold": 0.694867832305758,
+            "answerableLost": 14,
+            "offtopicCaught": 5,
+            "nearmissCaught": 3
+          },
+          {
+            "threshold": 0.6994433021311667,
+            "answerableLost": 15,
+            "offtopicCaught": 5,
+            "nearmissCaught": 3
+          },
+          {
+            "threshold": 0.7009315369338955,
+            "answerableLost": 16,
+            "offtopicCaught": 5,
+            "nearmissCaught": 3
+          },
+          {
+            "threshold": 0.7035259061926062,
+            "answerableLost": 17,
+            "offtopicCaught": 5,
+            "nearmissCaught": 3
+          },
+          {
+            "threshold": 0.7058063512043434,
+            "answerableLost": 18,
+            "offtopicCaught": 5,
+            "nearmissCaught": 3
+          },
+          {
+            "threshold": 0.7080503851989034,
+            "answerableLost": 19,
+            "offtopicCaught": 5,
+            "nearmissCaught": 3
+          },
+          {
+            "threshold": 0.7084904523940458,
+            "answerableLost": 20,
+            "offtopicCaught": 5,
+            "nearmissCaught": 3
+          },
+          {
+            "threshold": 0.7116165902341521,
+            "answerableLost": 20,
+            "offtopicCaught": 5,
+            "nearmissCaught": 4
+          },
+          {
+            "threshold": 0.7160798626171728,
+            "answerableLost": 21,
+            "offtopicCaught": 5,
+            "nearmissCaught": 4
+          },
+          {
+            "threshold": 0.7182632995198003,
+            "answerableLost": 22,
+            "offtopicCaught": 5,
+            "nearmissCaught": 4
+          },
+          {
+            "threshold": 0.720039418206969,
+            "answerableLost": 23,
+            "offtopicCaught": 5,
+            "nearmissCaught": 4
+          },
+          {
+            "threshold": 0.7223400665097915,
+            "answerableLost": 24,
+            "offtopicCaught": 5,
+            "nearmissCaught": 4
+          },
+          {
+            "threshold": 0.7235973233406469,
+            "answerableLost": 25,
+            "offtopicCaught": 5,
+            "nearmissCaught": 4
+          },
+          {
+            "threshold": 0.7269056981936526,
+            "answerableLost": 26,
+            "offtopicCaught": 5,
+            "nearmissCaught": 4
+          },
+          {
+            "threshold": 0.7373837253877936,
+            "answerableLost": 27,
+            "offtopicCaught": 5,
+            "nearmissCaught": 4
+          },
+          {
+            "threshold": 0.7396780667369312,
+            "answerableLost": 28,
+            "offtopicCaught": 5,
+            "nearmissCaught": 4
+          },
+          {
+            "threshold": 0.7401936902441945,
+            "answerableLost": 29,
+            "offtopicCaught": 5,
+            "nearmissCaught": 4
+          },
+          {
+            "threshold": 0.7439662852192133,
+            "answerableLost": 30,
+            "offtopicCaught": 5,
+            "nearmissCaught": 4
+          },
+          {
+            "threshold": 0.7499335745026249,
+            "answerableLost": 31,
+            "offtopicCaught": 5,
+            "nearmissCaught": 4
+          },
+          {
+            "threshold": 0.7505832534691109,
+            "answerableLost": 32,
+            "offtopicCaught": 5,
+            "nearmissCaught": 4
+          },
+          {
+            "threshold": 0.7509214816993915,
+            "answerableLost": 33,
+            "offtopicCaught": 5,
+            "nearmissCaught": 4
+          },
+          {
+            "threshold": 0.7509379192089737,
+            "answerableLost": 34,
+            "offtopicCaught": 5,
+            "nearmissCaught": 4
+          },
+          {
+            "threshold": 0.7546018668600754,
+            "answerableLost": 34,
+            "offtopicCaught": 5,
+            "nearmissCaught": 5
+          },
+          {
+            "threshold": 0.7598426636001585,
+            "answerableLost": 35,
+            "offtopicCaught": 5,
+            "nearmissCaught": 5
+          },
+          {
+            "threshold": 0.7616844282364565,
+            "answerableLost": 36,
+            "offtopicCaught": 5,
+            "nearmissCaught": 5
+          },
+          {
+            "threshold": 0.7693043899976386,
+            "answerableLost": 37,
+            "offtopicCaught": 5,
+            "nearmissCaught": 5
+          },
+          {
+            "threshold": 0.7746539770952969,
+            "answerableLost": 38,
+            "offtopicCaught": 5,
+            "nearmissCaught": 5
+          },
+          {
+            "threshold": 0.7776033095672992,
+            "answerableLost": 39,
+            "offtopicCaught": 5,
+            "nearmissCaught": 5
+          },
+          {
+            "threshold": 0.7776577634064092,
+            "answerableLost": 40,
+            "offtopicCaught": 5,
+            "nearmissCaught": 5
+          },
+          {
+            "threshold": 0.7783386897486214,
+            "answerableLost": 41,
+            "offtopicCaught": 5,
+            "nearmissCaught": 5
+          },
+          {
+            "threshold": 0.7824113286369888,
+            "answerableLost": 42,
+            "offtopicCaught": 5,
+            "nearmissCaught": 5
+          },
+          {
+            "threshold": 0.7832566409912533,
+            "answerableLost": 43,
+            "offtopicCaught": 5,
+            "nearmissCaught": 5
+          },
+          {
+            "threshold": 0.7868974979392538,
+            "answerableLost": 44,
+            "offtopicCaught": 5,
+            "nearmissCaught": 5
+          },
+          {
+            "threshold": 0.8042642902770683,
+            "answerableLost": 45,
+            "offtopicCaught": 5,
+            "nearmissCaught": 5
+          },
+          {
+            "threshold": 0.8105220549790917,
+            "answerableLost": 46,
+            "offtopicCaught": 5,
+            "nearmissCaught": 5
+          },
+          {
+            "threshold": 0.8109196649718837,
+            "answerableLost": 47,
+            "offtopicCaught": 5,
+            "nearmissCaught": 5
+          },
+          {
+            "threshold": 0.8114946085269684,
+            "answerableLost": 48,
+            "offtopicCaught": 5,
+            "nearmissCaught": 5
+          },
+          {
+            "threshold": 0.8213646772766835,
+            "answerableLost": 49,
+            "offtopicCaught": 5,
+            "nearmissCaught": 5
+          }
+        ],
+        "recommended": 0.5990088914181807,
+        "byKind": {
+          "answerable": {
+            "min": 0.5990088914181807,
+            "median": 0.7229686949252192,
+            "max": 0.8213646772766835
+          },
+          "offtopic": {
+            "min": 0.4432450385160497,
+            "median": 0.5028980961534708,
+            "max": 0.5392219231891762
+          },
+          "nearmiss": {
+            "min": 0.6309162389796426,
+            "median": 0.666259717198236,
+            "max": 0.7509379192089737
+          }
+        }
+      }
+    }
+  }
+}
