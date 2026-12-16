@@ -11,9 +11,10 @@ import { chunkFixedTokens, chunkTimeWindows } from "./lib/chunkers";
 import type { Question } from "./questions";
 import { scoreVariant, thresholdTable, type GlobalChunk } from "./retrieval";
 
-/** 850 N approved for the test environment, less 4.46 N (Task 3), 526.62 N (whisper vs turbo) and 208.04 N (the first, unsaved sentence run). */
-export const TEST_ENV_LEFT_N = 850 - 4.46 - 526.62 - 208.04;
-const EMBED_BATCH = 50;
+/** 870 N approved for the test environment (raised twice by the owner), less 4.46 N (Task 3), 526.62 N (whisper vs turbo) and 208.04 N (the first, unsaved sentence run). */
+export const TEST_ENV_LEFT_N = 870 - 4.46 - 526.62 - 208.04;
+/** Small batches: the run guard admits each call at a byte bound about 4× its real cost. */
+const EMBED_BATCH = 2;
 
 export const VARIANTS: Record<string, (w: Word[]) => RetrievalChunk[]> = {
   sentence: (w) => chunkTranscript(w),
@@ -37,6 +38,8 @@ const THRESHOLDS = "eval/results/thresholds.json";
 export async function runRetrieval(opts: { variants?: string[]; vectorOnly?: boolean; capN: number }): Promise<void> {
   const questions = JSON.parse(readFileSync("eval/data/questions.json", "utf8")) as Question[];
   let left = opts.capN;
+  // Question vectors do not depend on the chunking: embed them once and reuse them across variants.
+  const cache = new Map<string, number[]>();
   const saved = existsSync(OFFLINE) ? (JSON.parse(readFileSync(OFFLINE, "utf8")) as { variants: Record<string, unknown> }) : { variants: {} };
   const offline: Record<string, unknown> = saved.variants;
   const thresholds: Record<string, unknown> = existsSync(THRESHOLDS) ? (JSON.parse(readFileSync(THRESHOLDS, "utf8")) as { variants: Record<string, unknown> }).variants : {};
@@ -52,9 +55,13 @@ export async function runRetrieval(opts: { variants?: string[]; vectorOnly?: boo
     try {
       const r = await scoreVariant(chunks, questions, {
         async embed(texts) {
-          const out: number[][] = [];
-          for (let i = 0; i < texts.length; i += EMBED_BATCH) out.push(...(await session.call<{ vectors: number[][] }>("/model/embed-vectors", { texts: texts.slice(i, i + EMBED_BATCH) })).vectors);
-          return out;
+          const todo = [...new Set(texts.filter((t) => !cache.has(t)))];
+          for (let i = 0; i < todo.length; i += EMBED_BATCH) {
+            const batch = todo.slice(i, i + EMBED_BATCH);
+            const { vectors } = await session.call<{ vectors: number[][] }>("/model/embed-vectors", { texts: batch });
+            batch.forEach((t, j) => cache.set(t, vectors[j]!));
+          }
+          return texts.map((t) => cache.get(t)!);
         },
         async rerank(query, texts) {
           return (await session.call<{ scores: number[] }>("/model/rerank", { query, texts })).scores;

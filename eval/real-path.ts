@@ -14,10 +14,10 @@ import type { Question } from "./questions";
 import { corpusChunks } from "./retrieval-run";
 import type { GlobalChunk } from "./retrieval";
 
-/** 1,600 N approved for production, less the 1,425.08 N the three ingests cost. */
-const PRODUCTION_LEFT_N = 1600 - 1425.08;
+/** 1,690 N approved for production (raised by the owner), less the 1,425.08 N the three ingests cost. */
+const PRODUCTION_LEFT_N = 1690 - 1425.08;
 /** Upper bounds per call for the cap check: measured ~1.5 N per 20-chunk rerank, ~3–5 N per answer. */
-const BOUND_N = { retrieveRerank: 3, retrieve: 0.5, answer: 10 };
+const BOUND_N = { retrieveRerank: 4, retrieve: 0.5, answer: 10 };
 
 export function checkProductionJobs(rows: readonly { id: string; state: string }[], corpusJobIds: readonly string[]): { ok: true } | { ok: false; reason: string } {
   const ids = new Set(rows.map((r) => r.id));
