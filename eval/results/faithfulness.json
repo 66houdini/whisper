@@ -1,5 +1,5 @@
 {
-  "labelsBy": "pending: Claude labels each citation, the owner reviews",
+  "labelsBy": "Claude, reading each answer against its cited passage; reviewed by the owner (see eval/review/owner-review.md)",
   "answers": [
     {
       "id": "aow-01",
@@ -15,8 +15,8 @@
           "startSec": 0.7199999999999995,
           "endSec": 69.58,
           "text": "It is a matter of life and death, a road either to safety or to ruin. Hence it is a subject of inquiry, which can on no account be neglected. The art of war, then, is governed by five constant factors, to be taken into account in one's deliberations, when seeking to determine the conditions obtaining in the field. These are 1. The Moral Law, 2. Heaven, 3. Earth, 4. The Commander, 5. Method and Discipline. The Moral Law causes the people to be in complete accord with their ruler, so that they will follow him regardless of their lives, undismayed by any danger. Heaven signifies night and day, cold and heat, times and seasons. Earth comprises distances, great and small, danger and security, open ground and narrow passes, the chances of life and death. The Commander stands for the virtues of wisdom, sincerity, benevolence, courage and strictness.",
-          "label": null,
-          "note": null
+          "label": "supported",
+          "note": "The answer quotes the cited passage."
         }
       ]
     },
@@ -34,8 +34,8 @@
           "startSec": 0.7199999999999995,
           "endSec": 69.58,
           "text": "It is a matter of life and death, a road either to safety or to ruin. Hence it is a subject of inquiry, which can on no account be neglected. The art of war, then, is governed by five constant factors, to be taken into account in one's deliberations, when seeking to determine the conditions obtaining in the field. These are 1. The Moral Law, 2. Heaven, 3. Earth, 4. The Commander, 5. Method and Discipline. The Moral Law causes the people to be in complete accord with their ruler, so that they will follow him regardless of their lives, undismayed by any danger. Heaven signifies night and day, cold and heat, times and seasons. Earth comprises distances, great and small, danger and security, open ground and narrow passes, the chances of life and death. The Commander stands for the virtues of wisdom, sincerity, benevolence, courage and strictness.",
-          "label": null,
-          "note": null
+          "label": "supported",
+          "note": "The passage names the five factors the answer lists."
         }
       ]
     },
@@ -53,8 +53,8 @@
           "startSec": 0.7199999999999995,
           "endSec": 69.58,
           "text": "It is a matter of life and death, a road either to safety or to ruin. Hence it is a subject of inquiry, which can on no account be neglected. The art of war, then, is governed by five constant factors, to be taken into account in one's deliberations, when seeking to determine the conditions obtaining in the field. These are 1. The Moral Law, 2. Heaven, 3. Earth, 4. The Commander, 5. Method and Discipline. The Moral Law causes the people to be in complete accord with their ruler, so that they will follow him regardless of their lives, undismayed by any danger. Heaven signifies night and day, cold and heat, times and seasons. Earth comprises distances, great and small, danger and security, open ground and narrow passes, the chances of life and death. The Commander stands for the virtues of wisdom, sincerity, benevolence, courage and strictness.",
-          "label": null,
-          "note": null
+          "label": "supported",
+          "note": "The answer quotes the cited passage."
         }
       ]
     },
@@ -72,8 +72,8 @@
           "startSec": 70.64,
           "endSec": 118.12,
           "text": "To him there was no romance in his gorgeous career, no deeds of daring, no thrills, nothing but a gray sameness and infinite boredom. Lions? Oh, yes, he had fought with them. It was nothing. All you had to do was to stay sober. Anybody could whip a lion to a standstill with an ordinary stick. He had fought one for half an hour once, just hit him on the nose every time he rushed. And when he got artful and rushed with his head down, why, the thing to do was to stick out your leg. When he grabbed at the leg, you drew it back and hit him on the nose again. That was all. With the faraway look in his eyes and his soft flow of words, he showed me his scars. There were many of them, and one recent one where a tigress had reached for his shoulder and gone down to the bone.",
-          "label": null,
-          "note": null
+          "label": "supported",
+          "note": "\"Anybody could whip a lion to a standstill with an ordinary stick.\""
         }
       ]
     },
@@ -91,8 +91,8 @@
           "startSec": 70.64,
           "endSec": 118.12,
           "text": "To him there was no romance in his gorgeous career, no deeds of daring, no thrills, nothing but a gray sameness and infinite boredom. Lions? Oh, yes, he had fought with them. It was nothing. All you had to do was to stay sober. Anybody could whip a lion to a standstill with an ordinary stick. He had fought one for half an hour once, just hit him on the nose every time he rushed. And when he got artful and rushed with his head down, why, the thing to do was to stick out your leg. When he grabbed at the leg, you drew it back and hit him on the nose again. That was all. With the faraway look in his eyes and his soft flow of words, he showed me his scars. There were many of them, and one recent one where a tigress had reached for his shoulder and gone down to the bone.",
-          "label": null,
-          "note": null
+          "label": "supported",
+          "note": "\"one recent one where a tigress had reached for his shoulder and gone down to the bone\""
         }
       ]
     },
@@ -110,8 +110,8 @@
           "startSec": 118.4,
           "endSec": 211.6,
           "text": "I could see the neatly mended rents in the coat he had on his right arm from the elbow down looked as though it had gone through a threshing machine what of the ravage wrought by claws and fangs but it was nothing he said only the old wounds bothered him somewhat when rainy weather came on suddenly his face brightened with a recollection for he was really as anxious to give me a story as i was to get it i suppose you've heard of the lion tamer who was hated by another man he asked he paused and looked pensively at a sick lion in the cage opposite got the toothache he explained well the lion tamer's big play to the audience was putting his head in a lion's mouth the man who hated him attended every performance in the hope of sometimes seeing that lion crunch down he followed the show about all over the country the years went by and he grew old and the lion tamer grew old and the lion grew old and at last one day sitting in a front seat he saw what he had waited for the lion crunched down and there wasn't any need to call a doctor the leopard man glanced casually over his fingernails in a manner which would have been critical had it not been so sad now that's what i call patience he continued and it's my style but it was not the style of a fellow i knew he was a little thin sawed off sword swallowing and juggling frenchman devy he called himself and he had a nice wife she did trapeze work and used to dive from under",
-          "label": null,
-          "note": null
+          "label": "supported",
+          "note": "The core answer (\"as though it had gone through a threshing machine\") is in the passage; it trails off into the next sentence (\"…came on suddenly\") because this chunk of the transcript has no punctuation."
         }
       ]
     },
@@ -129,8 +129,8 @@
           "startSec": 118.4,
           "endSec": 211.6,
           "text": "I could see the neatly mended rents in the coat he had on his right arm from the elbow down looked as though it had gone through a threshing machine what of the ravage wrought by claws and fangs but it was nothing he said only the old wounds bothered him somewhat when rainy weather came on suddenly his face brightened with a recollection for he was really as anxious to give me a story as i was to get it i suppose you've heard of the lion tamer who was hated by another man he asked he paused and looked pensively at a sick lion in the cage opposite got the toothache he explained well the lion tamer's big play to the audience was putting his head in a lion's mouth the man who hated him attended every performance in the hope of sometimes seeing that lion crunch down he followed the show about all over the country the years went by and he grew old and the lion tamer grew old and the lion grew old and at last one day sitting in a front seat he saw what he had waited for the lion crunched down and there wasn't any need to call a doctor the leopard man glanced casually over his fingernails in a manner which would have been critical had it not been so sad now that's what i call patience he continued and it's my style but it was not the style of a fellow i knew he was a little thin sawed off sword swallowing and juggling frenchman devy he called himself and he had a nice wife she did trapeze work and used to dive from under",
-          "label": null,
-          "note": null
+          "label": "partial",
+          "note": "\"When rainy weather came on\" is supported; \"suddenly\" is not: it starts the next sentence in the book (\"Suddenly his face brightened\"), but the unpunctuated transcript runs the two together."
         }
       ]
     },
@@ -148,8 +148,8 @@
           "startSec": 118.4,
           "endSec": 211.6,
           "text": "I could see the neatly mended rents in the coat he had on his right arm from the elbow down looked as though it had gone through a threshing machine what of the ravage wrought by claws and fangs but it was nothing he said only the old wounds bothered him somewhat when rainy weather came on suddenly his face brightened with a recollection for he was really as anxious to give me a story as i was to get it i suppose you've heard of the lion tamer who was hated by another man he asked he paused and looked pensively at a sick lion in the cage opposite got the toothache he explained well the lion tamer's big play to the audience was putting his head in a lion's mouth the man who hated him attended every performance in the hope of sometimes seeing that lion crunch down he followed the show about all over the country the years went by and he grew old and the lion tamer grew old and the lion grew old and at last one day sitting in a front seat he saw what he had waited for the lion crunched down and there wasn't any need to call a doctor the leopard man glanced casually over his fingernails in a manner which would have been critical had it not been so sad now that's what i call patience he continued and it's my style but it was not the style of a fellow i knew he was a little thin sawed off sword swallowing and juggling frenchman devy he called himself and he had a nice wife she did trapeze work and used to dive from under",
-          "label": null,
-          "note": null
+          "label": "supported",
+          "note": "\"he saw what he had waited for the lion crunched down\""
         }
       ]
     },
@@ -161,7 +161,8 @@
       "answer": null,
       "reason": "not found in your audio",
       "spentN": 7.336,
-      "citations": []
+      "citations": [],
+      "note": "Not answered: a false \"not found\". The answer is in the recording (Madame de Ville \"did trapeze work and used to dive from under the roof into a net\")."
     },
     {
       "id": "packletide-01",
@@ -177,8 +178,8 @@
           "startSec": 0,
           "endSec": 81.8,
           "text": "This is a LibriVox recording. All LibriVox recordings are in the public domain. For more information, or to volunteer, please visit LibriVox .org. Mrs. Packletide's Tiger. A short story by Sackie. It was Mrs. Packletide's pleasure and intention that she should shoot a tiger. Not that the lust to kill had suddenly descended on her, or that she felt that she would leave India safer and more wholesome than she found it, with one fraction less of wild beast per million of inhabitants. The compelling motive for her sudden deviation towards the footsteps of Nimrod was the fact that Luna Bimberton had recently been carried 11 miles in an aeroplane by an Algerian aviator and talked of nothing else. Only a personally procured tiger skin and a heavy harvest of press photographs could successfully counter that sort of thing. Mrs. Packletide had already arranged in her mind the lunch she would give at her house in Curzon Street, ostensibly in Luna Bimberton's honour, with a tiger skin rug occupying most of the foreground and all of the conversation.",
-          "label": null,
-          "note": null
+          "label": "supported",
+          "note": "The passage says it, with the transcript's spelling \"Luna Bimberton\"."
         }
       ]
     },
@@ -196,8 +197,8 @@
           "startSec": 82.78,
           "endSec": 162.62,
           "text": "She had also already designed in her mind the tiger claw brooch that she was going to give Luna Bimberton on her next birthday. In a world that is supposed to be chiefly swayed by hunger and by love, Mrs. Packletide was an exception. Her movements and motives were largely governed by dislike of Luna Bimberton. Circumstances proved propitious. Mrs. Packletide had offered a thousand rupees for the opportunity of shooting a tiger without overmuch risk or exertion. And it so happened that a neighbouring village could boast of being the favoured rendezvous of an animal of respectable antecedents, which had been driven by the increasing infirmities of age to abandon game -killing and confine its appetite to the smaller domestic animals. The prospect of earning the thousand rupees had stimulated the sporting and commercial instinct of the villagers. Children were posted night and day on the outskirts of the local jungle to head the tiger back in the unlikely event of his attempting to roam away to fresh hunting grounds, and the cheaper kinds of goats were left about with elaborate carelessness to keep him satisfied with his present quarters.",
-          "label": null,
-          "note": null
+          "label": "supported",
+          "note": "\"the tiger claw brooch that she was going to give Luna Bimberton on her next birthday\""
         }
       ]
     },
@@ -215,8 +216,8 @@
           "startSec": 82.78,
           "endSec": 162.62,
           "text": "She had also already designed in her mind the tiger claw brooch that she was going to give Luna Bimberton on her next birthday. In a world that is supposed to be chiefly swayed by hunger and by love, Mrs. Packletide was an exception. Her movements and motives were largely governed by dislike of Luna Bimberton. Circumstances proved propitious. Mrs. Packletide had offered a thousand rupees for the opportunity of shooting a tiger without overmuch risk or exertion. And it so happened that a neighbouring village could boast of being the favoured rendezvous of an animal of respectable antecedents, which had been driven by the increasing infirmities of age to abandon game -killing and confine its appetite to the smaller domestic animals. The prospect of earning the thousand rupees had stimulated the sporting and commercial instinct of the villagers. Children were posted night and day on the outskirts of the local jungle to head the tiger back in the unlikely event of his attempting to roam away to fresh hunting grounds, and the cheaper kinds of goats were left about with elaborate carelessness to keep him satisfied with his present quarters.",
-          "label": null,
-          "note": null
+          "label": "supported",
+          "note": "\"offered a thousand rupees for the opportunity of shooting a tiger\""
         }
       ]
     },
@@ -234,8 +235,8 @@
           "startSec": 75.66,
           "endSec": 195.7,
           "text": "In the churches the pastors preached devotion to flag and country, and invoked the god of battles, beseeching his aid in our good cause in outpourings of fervid eloquence which moved every listener. It was indeed a glad and gracious time, and the half -dozen rash spirits that ventured to disapprove of the war and cast a doubt upon its righteousness straightaway got such a stern and angry warning that for their personal safety's sake, they quickly shrank out of sight and offended no more in that way. Sunday morning came. Next day the battalions would leave for the front. The church was filled, the volunteers were there, their young faces alight with martial dreams visions of the stern advance the gathering momentum the rushing charge the flashing sabers the flight of the foe the tumult the enveloping smoke the fierce pursuit the surrender then home from the war bronzed heroes welcomed adored submerged in golden seas of glory with the volunteers sat their dear ones proud happy and envied by the neighbors and friends who had no sons and brothers to send forth to the field of honor there to win for the flag or failing to die the noblest of noble deaths the service proceeded a war chapter from the old testament was read the first prayer was said it was followed by an organ burst that shook the building and with one impulse the house rose with glowing eyes and beating hearts and poured out that tremendous invocation god the all terrible thou who ordainest thunder thy clarion and lightning thy sword then came the long prayer none could remember the like of it for passionate pleading and moving and beautiful language",
-          "label": null,
-          "note": null
+          "label": "supported",
+          "note": "The answer quotes the cited passage."
         }
       ]
     },
@@ -253,8 +254,8 @@
           "startSec": 75.66,
           "endSec": 195.7,
           "text": "In the churches the pastors preached devotion to flag and country, and invoked the god of battles, beseeching his aid in our good cause in outpourings of fervid eloquence which moved every listener. It was indeed a glad and gracious time, and the half -dozen rash spirits that ventured to disapprove of the war and cast a doubt upon its righteousness straightaway got such a stern and angry warning that for their personal safety's sake, they quickly shrank out of sight and offended no more in that way. Sunday morning came. Next day the battalions would leave for the front. The church was filled, the volunteers were there, their young faces alight with martial dreams visions of the stern advance the gathering momentum the rushing charge the flashing sabers the flight of the foe the tumult the enveloping smoke the fierce pursuit the surrender then home from the war bronzed heroes welcomed adored submerged in golden seas of glory with the volunteers sat their dear ones proud happy and envied by the neighbors and friends who had no sons and brothers to send forth to the field of honor there to win for the flag or failing to die the noblest of noble deaths the service proceeded a war chapter from the old testament was read the first prayer was said it was followed by an organ burst that shook the building and with one impulse the house rose with glowing eyes and beating hearts and poured out that tremendous invocation god the all terrible thou who ordainest thunder thy clarion and lightning thy sword then came the long prayer none could remember the like of it for passionate pleading and moving and beautiful language",
-          "label": null,
-          "note": null
+          "label": "unsupported",
+          "note": "The answer is correct by the book, but the cited passage (76–196 s) does not contain it: the mass meetings are spoken at 60.5 s, in the chunk before. The answer cites excerpt [2], so it took the fact from an excerpt it did not cite."
         }
       ]
     },
@@ -272,10 +273,19 @@
           "startSec": 75.66,
           "endSec": 195.7,
           "text": "In the churches the pastors preached devotion to flag and country, and invoked the god of battles, beseeching his aid in our good cause in outpourings of fervid eloquence which moved every listener. It was indeed a glad and gracious time, and the half -dozen rash spirits that ventured to disapprove of the war and cast a doubt upon its righteousness straightaway got such a stern and angry warning that for their personal safety's sake, they quickly shrank out of sight and offended no more in that way. Sunday morning came. Next day the battalions would leave for the front. The church was filled, the volunteers were there, their young faces alight with martial dreams visions of the stern advance the gathering momentum the rushing charge the flashing sabers the flight of the foe the tumult the enveloping smoke the fierce pursuit the surrender then home from the war bronzed heroes welcomed adored submerged in golden seas of glory with the volunteers sat their dear ones proud happy and envied by the neighbors and friends who had no sons and brothers to send forth to the field of honor there to win for the flag or failing to die the noblest of noble deaths the service proceeded a war chapter from the old testament was read the first prayer was said it was followed by an organ burst that shook the building and with one impulse the house rose with glowing eyes and beating hearts and poured out that tremendous invocation god the all terrible thou who ordainest thunder thy clarion and lightning thy sword then came the long prayer none could remember the like of it for passionate pleading and moving and beautiful language",
-          "label": null,
-          "note": null
+          "label": "supported",
+          "note": "\"Sunday morning came. Next day the battalions would leave for the front.\""
         }
       ]
     }
-  ]
+  ],
+  "summary": {
+    "answers": 15,
+    "answered": 14,
+    "falseNotFound": 1,
+    "citations": 14,
+    "supported": 12,
+    "partial": 1,
+    "unsupported": 1
+  }
 }
