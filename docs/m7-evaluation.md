@@ -27,6 +27,7 @@ Every M7 measurement below comes from a file in `eval/results/` or `eval/data/`.
 - **WER segments.** Seconds 180–300 of the three stories, with the reference taken from the book. The owner listened and made no corrections.
 - **Questions.** 50 answerable questions (14 per story and 8 for *The Art of War*), each with a quote from the book that places its answer in time. Also 5 off-topic and 5 near-miss questions (in the stories' world, but not answered by them).
   - The relevant chunk for a question is the one containing the midpoint of the answer's time span; failing that, the nearest by start time.
+  - A quote is refused if it lies outside the scoring region, if under half its words aligned, if it occurs more than once in the book, or if its first or last aligned word is outside every run of 5+ matched words. One question fails only the last rule: packletide-14, whose answer "Les Fauves" was transcribed "le fauve". The owner kept it as an exemption (2026-12-18), since its relevant chunk is the same in every chunking either way.
   - Recall@k and MRR are over the 50 answerable questions, each shown beside what random ranking would score.
 - **Offline vs production.** The chunking comparison ran in the test environment, through its Worker's own embedding and rerank calls. The production check sent the same 60 questions through production `/v1/ask`.
 

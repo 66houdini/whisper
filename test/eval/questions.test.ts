@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { existsSync, readFileSync } from "node:fs";
 import type { AlignedWord } from "../../eval/lib/align";
-import { locateQuote, quoteSpan, type Question } from "../../eval/questions";
+import { locateQuote, QUESTION_EXEMPTIONS, quoteSpan, type Question } from "../../eval/questions";
 
 const m = (word: string, t: number | null): AlignedWord => ({ word, start: t, end: t === null ? null : t + 0.5, matched: t !== null });
 
@@ -24,6 +24,28 @@ describe("question checker", () => {
     expect(quoteSpan(aligned, { from: 7, to: 10 }, { from: 0, to: 5 }).ok).toBe(false);
     // inside the region, but under half its words matched
     expect(quoteSpan(aligned, { from: 4, to: 9 }, { from: 0, to: 11 }).ok).toBe(false);
+  });
+
+  it("questions validator: a quote whose first or last matched word is outside every reliable span is rejected", () => {
+    // runs of matched words: 0-4 (five, reliable), 6 (alone), 8-11 (four, not reliable)
+    const aligned = book.map((w, i) => m(w, i === 5 || i === 7 ? null : 10 + i));
+    // the quote ends on word 8, in the four-word run
+    expect(quoteSpan(aligned, { from: 4, to: 8 }, { from: 0, to: 11 }).ok).toBe(false);
+    // the quote starts and ends inside the reliable run
+    expect(quoteSpan(aligned, { from: 1, to: 4 }, { from: 0, to: 11 }).ok).toBe(true);
+  });
+
+  it("an owner exemption lifts only the reliable-run rule, for the one question it names", () => {
+    const aligned = book.map((w, i) => m(w, i === 5 || i === 7 ? null : 10 + i));
+    expect(quoteSpan(aligned, { from: 4, to: 8 }, { from: 0, to: 11 }, { exemptFromReliableRuns: true })).toEqual({ ok: true, startSec: 14, endSec: 18.5 });
+    // still refused when under half the words aligned
+    const sparse = book.map((w, i) => m(w, i < 6 ? 10 + i : null));
+    expect(quoteSpan(sparse, { from: 4, to: 9 }, { from: 0, to: 11 }, { exemptFromReliableRuns: true }).ok).toBe(false);
+    expect(Object.keys(QUESTION_EXEMPTIONS)).toEqual(["packletide-14"]);
+  });
+
+  it("questions validator: a quote found more than once in the book is refused", () => {
+    expect(locateQuote([...book, "a", "dreamy", "far", "away", "look"], "a dreamy, far-away look")).toBeNull();
   });
 });
 
