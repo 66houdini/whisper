@@ -65,8 +65,7 @@ Deploying it themselves is not the goal (owner's choice: "Understand the work").
    - thresholds fitted on the evaluation set;
    - the reranker cutoff off in production;
    - an answer's cost grows with corpus size;
-   - ledger call time past 10 ms at 20,000 records (a local estimate);
-   - a single tenant pool design.
+   - ledger call time past 10 ms at 20,000 records (a local estimate).
 7. **Run it.** The commands that need only Node (`pnpm install`, `pnpm test`, `pnpm sim`, `pnpm bench:ledger`), then one paragraph on what a deployment needs: the bindings and secrets, with a pointer to `wrangler.jsonc`.
 8. **Repository map.** A few lines pointing to `src/core`, `src/adapters`, `cli`, `sim`, `eval`, `docs`, and the milestone design documents.
 
