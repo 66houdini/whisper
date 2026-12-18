@@ -193,3 +193,30 @@ describe("WorkersAiModelClient on real Workers AI", () => {
     fact("turbo.invalidAudio.reportedDeltaN", (await call<{ reportedN: number }>("/spend", undefined, "GET")).body.reportedN - before);
   });
 });
+
+describe("M7 evaluation routes", () => {
+  it("embed-vectors returns 768-dimension vectors for two texts", async () => {
+    const r = await call<{ vectors: number[][]; inputTokens: number }>("/model/embed-vectors", { texts: ["the art of war", "a tiger hunt"] });
+    expect(r.status).toBe(200);
+    expect(r.body.vectors.map((v) => v.length)).toEqual([768, 768]);
+    expect(r.body.inputTokens).toBeGreaterThan(0);
+  });
+
+  it("transcribe-as runs the named model on a stored 3 s cut and refuses any other model id", { timeout: 300_000 }, async () => {
+    const { execFileSync } = await import("node:child_process");
+    const cut = `${process.env["TEMP"] ?? "/tmp"}/it-m7-3s.mp3`;
+    execFileSync("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", "-t", "3", "-i", "spike/audio/it-0.mp3", "-ac", "1", "-ar", "16000", "-b:a", "32k", cut]);
+    const key = `it/${runId()}/m7-cut.mp3`;
+    await putAudio(key, readFileSync(cut));
+    for (const model of ["@cf/openai/whisper", "@cf/openai/whisper-large-v3-turbo"]) {
+      const r = await call<{ words: { word: string; start: number; end: number }[]; neurons: number; neuronsReported: boolean }>("/model/transcribe-as", { audioKey: key, model, durationSec: 3 });
+      expect(r.status, JSON.stringify(r.body)).toBe(200);
+      expect(r.body.words.length).toBeGreaterThan(0);
+      expect(r.body.words.every((w) => w.end >= w.start)).toBe(true);
+      expect(r.body.neurons).toBeGreaterThan(0);
+      fact(`transcribeAs.${model}.neuronsReported`, r.body.neuronsReported);
+    }
+    const bad = await call("/model/transcribe-as", { audioKey: key, model: "@cf/meta/llama-3.1-8b-instruct-fp8-fast", durationSec: 3 });
+    expect(bad.status).toBe(400);
+  });
+});

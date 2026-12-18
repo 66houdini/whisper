@@ -111,6 +111,12 @@ The project spec asks for:
 | **Total** | | **~2,060 N** |
 
 Requested cap: **2,200 N in total, at most 1,600 N in production and 600 N in the test environment.**
+
+**Raised 2026-12-16 by the owner:** the test environment cap is now 850 N (total 2,450 N). The table above priced reranking at about 1 N for all offline runs; measured, one 20-chunk rerank costs 1.3–1.6 N (283 N per million input tokens, about 5,000 tokens), so the offline comparison needs about 260 N.
+
+**Changed 2026-12-16 by the owner, after the first offline run cost 208.04 N (about 3.5 N per question):** the chunking comparison is vector-only for all three variants; the reranker is measured in production on the production chunking. Caps: test environment 870 N, production 1,690 N (total 2,560 N).
+
+**Raised 2026-12-16 by the owner:** production to 1,830 N (total 2,700 N), to redo the 15 faithfulness answers after the first run's answers (about 108 N) were lost to a save-at-the-end bug.
 - Production and the test environment share one 10,000 N daily Workers AI allocation.
 - Production's ingest fits the 3,850 N key quota in one day.
 - Every run is logged in `docs/integration-spend.md` or the report. Going past the cap needs a new yes.

@@ -3,6 +3,7 @@
  * as the number of open records grows. An estimate for where a Durable Object call would pass the
  * Free plan's 10 ms CPU limit; not a deployed measurement.
  */
+import { writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { LedgerStore, type StorageLike } from "../src/adapters/ledger-store";
 import { fakeClock } from "../src/core/clock";
@@ -34,10 +35,20 @@ function storage(): StorageLike {
   };
 }
 
+/** `--records 20000` measures one size instead of the default three; `--out file.json` also writes the results. */
+function arg(name: string): string | undefined {
+  const i = process.argv.indexOf(name);
+  return i >= 0 ? process.argv[i + 1] : undefined;
+}
+
 async function main() {
+  const sizes = arg("--records") ? [Number(arg("--records"))] : [100, 1_000, 5_000];
+  const out: Record<string, unknown>[] = [];
   // A pool large enough to hold every record, so the benchmark measures size, not refusals.
   const cfg = { ...DEFAULT_LEDGER_CONFIG, capMn: 1e15, keyQuotaMn: 1e15 };
-  for (const records of [100, 1_000, 5_000]) {
+  for (const records of sizes) {
+    const result: Record<string, unknown> = { records, calls: {} };
+    out.push(result);
     const st = storage();
     const s = new LedgerStore(st, cfg, fakeClock(Date.UTC(2026, 11, 12, 9)));
     for (let i = 0; i < records / 2; i++) {
@@ -53,6 +64,7 @@ async function main() {
       }
       times.sort((x, y) => x - y);
       const q = (p: number) => times[Math.min(n - 1, Math.floor(n * p))]!.toFixed(2);
+      (result.calls as Record<string, unknown>)[name] = { medianMs: Number(q(0.5)), p95Ms: Number(q(0.95)), n };
       console.log(`  ${name.padEnd(14)} median ${q(0.5)} ms, p95 ${q(0.95)} ms`);
     };
     console.log(`${records} open records:`);
@@ -63,8 +75,11 @@ async function main() {
     await time("expireAttempts", 50, () => s.expireAttempts());
     await time("admissionView", 200, (i) => s.admissionView({ apiKeys: ["k0", "k1"], reservationIds: [`r${i}`] }));
     const bytes = JSON.stringify(await s.snapshot()).length;
+    result.stateKb = Math.round(bytes / 1024);
     console.log(`  state ${(bytes / 1024).toFixed(0)} KB as JSON`);
   }
+  const file = arg("--out");
+  if (file) writeFileSync(file, JSON.stringify({ note: "Node on the developer machine, in-memory SQLite; an estimate, not a deployed Durable Object measurement.", measuredOn: new Date().toISOString().slice(0, 10), node: process.version, results: out }, null, 2) + "\n");
 }
 
 void main();

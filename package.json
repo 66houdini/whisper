@@ -14,7 +14,8 @@
     "cli": "tsx cli/whisper.ts",
     "test:concurrency": "vitest run -c vitest.concurrency.config.ts",
     "concurrency:deployed": "tsx scripts/concurrency-deployed.ts",
-    "bench:ledger": "tsx scripts/ledger-bench.ts"
+    "bench:ledger": "tsx scripts/ledger-bench.ts",
+    "eval": "tsx eval/cli.ts"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261113.1",

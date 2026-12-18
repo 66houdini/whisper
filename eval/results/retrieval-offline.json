@@ -1,0 +1,1142 @@
+{
+  "questions": "eval/data/questions.json (frozen at d03b862)",
+  "variants": {
+    "sentence-vector-only": {
+      "vector": {
+        "ranks": [
+          1,
+          2,
+          4,
+          1,
+          1,
+          12,
+          1,
+          3,
+          2,
+          1,
+          3,
+          1,
+          2,
+          5,
+          3,
+          2,
+          1,
+          1,
+          5,
+          2,
+          1,
+          1,
+          1,
+          2,
+          3,
+          3,
+          1,
+          3,
+          1,
+          1,
+          2,
+          2,
+          1,
+          7,
+          5,
+          7,
+          4,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        "metrics": {
+          "chunks": 26,
+          "meanChunkSec": 68.44692307692307,
+          "recall1": 0.56,
+          "recall3": 0.84,
+          "recall5": 0.94,
+          "mrr": 0.7093809523809523,
+          "chanceRecall1": 0.038461538461538464,
+          "chanceRecall3": 0.11538461538461539,
+          "chanceRecall5": 0.19230769230769232,
+          "chanceMrr": 0.1482469121621171
+        },
+        "best": [
+          {
+            "id": "leopard-01",
+            "kind": "answerable",
+            "score": 0.7013897447108031
+          },
+          {
+            "id": "leopard-02",
+            "kind": "answerable",
+            "score": 0.722786082737031
+          },
+          {
+            "id": "leopard-03",
+            "kind": "answerable",
+            "score": 0.682894511182269
+          },
+          {
+            "id": "leopard-04",
+            "kind": "answerable",
+            "score": 0.7481151823526772
+          },
+          {
+            "id": "leopard-05",
+            "kind": "answerable",
+            "score": 0.7705010889352736
+          },
+          {
+            "id": "leopard-06",
+            "kind": "answerable",
+            "score": 0.5919161293323804
+          },
+          {
+            "id": "leopard-07",
+            "kind": "answerable",
+            "score": 0.7434590943705128
+          },
+          {
+            "id": "leopard-08",
+            "kind": "answerable",
+            "score": 0.7413085537458313
+          },
+          {
+            "id": "leopard-09",
+            "kind": "answerable",
+            "score": 0.7541406654686481
+          },
+          {
+            "id": "leopard-10",
+            "kind": "answerable",
+            "score": 0.732844106776618
+          },
+          {
+            "id": "leopard-11",
+            "kind": "answerable",
+            "score": 0.7075276868822215
+          },
+          {
+            "id": "leopard-12",
+            "kind": "answerable",
+            "score": 0.7048898129245921
+          },
+          {
+            "id": "leopard-13",
+            "kind": "answerable",
+            "score": 0.7428072327086426
+          },
+          {
+            "id": "leopard-14",
+            "kind": "answerable",
+            "score": 0.7343593663333919
+          },
+          {
+            "id": "warprayer-01",
+            "kind": "answerable",
+            "score": 0.6320790676520688
+          },
+          {
+            "id": "warprayer-02",
+            "kind": "answerable",
+            "score": 0.5845622706672632
+          },
+          {
+            "id": "warprayer-03",
+            "kind": "answerable",
+            "score": 0.6021617359133132
+          },
+          {
+            "id": "warprayer-04",
+            "kind": "answerable",
+            "score": 0.6901864036123244
+          },
+          {
+            "id": "warprayer-05",
+            "kind": "answerable",
+            "score": 0.7193447476617164
+          },
+          {
+            "id": "warprayer-06",
+            "kind": "answerable",
+            "score": 0.6495179549462999
+          },
+          {
+            "id": "warprayer-07",
+            "kind": "answerable",
+            "score": 0.7584532651762924
+          },
+          {
+            "id": "warprayer-08",
+            "kind": "answerable",
+            "score": 0.6887806819628967
+          },
+          {
+            "id": "warprayer-09",
+            "kind": "answerable",
+            "score": 0.6409655424750582
+          },
+          {
+            "id": "warprayer-10",
+            "kind": "answerable",
+            "score": 0.789968151242359
+          },
+          {
+            "id": "warprayer-11",
+            "kind": "answerable",
+            "score": 0.7783238041777287
+          },
+          {
+            "id": "warprayer-12",
+            "kind": "answerable",
+            "score": 0.7466104196243082
+          },
+          {
+            "id": "warprayer-13",
+            "kind": "answerable",
+            "score": 0.7237438207552054
+          },
+          {
+            "id": "warprayer-14",
+            "kind": "answerable",
+            "score": 0.6720730248704345
+          },
+          {
+            "id": "packletide-01",
+            "kind": "answerable",
+            "score": 0.8325921638226946
+          },
+          {
+            "id": "packletide-02",
+            "kind": "answerable",
+            "score": 0.6908088057826035
+          },
+          {
+            "id": "packletide-03",
+            "kind": "answerable",
+            "score": 0.8149941748828086
+          },
+          {
+            "id": "packletide-04",
+            "kind": "answerable",
+            "score": 0.6893912343418925
+          },
+          {
+            "id": "packletide-05",
+            "kind": "answerable",
+            "score": 0.6901732907059983
+          },
+          {
+            "id": "packletide-06",
+            "kind": "answerable",
+            "score": 0.7828114876215873
+          },
+          {
+            "id": "packletide-07",
+            "kind": "answerable",
+            "score": 0.6983147224011187
+          },
+          {
+            "id": "packletide-08",
+            "kind": "answerable",
+            "score": 0.6900278657445532
+          },
+          {
+            "id": "packletide-09",
+            "kind": "answerable",
+            "score": 0.7209131917443852
+          },
+          {
+            "id": "packletide-10",
+            "kind": "answerable",
+            "score": 0.7238356944949041
+          },
+          {
+            "id": "packletide-11",
+            "kind": "answerable",
+            "score": 0.737762432726846
+          },
+          {
+            "id": "packletide-12",
+            "kind": "answerable",
+            "score": 0.7071018557786073
+          },
+          {
+            "id": "packletide-13",
+            "kind": "answerable",
+            "score": 0.7371155143094282
+          },
+          {
+            "id": "packletide-14",
+            "kind": "answerable",
+            "score": 0.7166682065066423
+          },
+          {
+            "id": "aow-01",
+            "kind": "answerable",
+            "score": 0.7485034814947708
+          },
+          {
+            "id": "aow-02",
+            "kind": "answerable",
+            "score": 0.7939665583583025
+          },
+          {
+            "id": "aow-03",
+            "kind": "answerable",
+            "score": 0.6919775523562978
+          },
+          {
+            "id": "aow-04",
+            "kind": "answerable",
+            "score": 0.7906115559526923
+          },
+          {
+            "id": "aow-05",
+            "kind": "answerable",
+            "score": 0.6288818339754223
+          },
+          {
+            "id": "aow-06",
+            "kind": "answerable",
+            "score": 0.7189537376127423
+          },
+          {
+            "id": "aow-07",
+            "kind": "answerable",
+            "score": 0.6267380053827963
+          },
+          {
+            "id": "aow-08",
+            "kind": "answerable",
+            "score": 0.6684198992932783
+          },
+          {
+            "id": "offtopic-01",
+            "kind": "offtopic",
+            "score": 0.5359908252223415
+          },
+          {
+            "id": "offtopic-02",
+            "kind": "offtopic",
+            "score": 0.5422130509060563
+          },
+          {
+            "id": "offtopic-03",
+            "kind": "offtopic",
+            "score": 0.4465680809792296
+          },
+          {
+            "id": "offtopic-04",
+            "kind": "offtopic",
+            "score": 0.49592700848426546
+          },
+          {
+            "id": "offtopic-05",
+            "kind": "offtopic",
+            "score": 0.5148310820862565
+          },
+          {
+            "id": "nearmiss-01",
+            "kind": "nearmiss",
+            "score": 0.6679831642830436
+          },
+          {
+            "id": "nearmiss-02",
+            "kind": "nearmiss",
+            "score": 0.6477917696345414
+          },
+          {
+            "id": "nearmiss-03",
+            "kind": "nearmiss",
+            "score": 0.7591959706176582
+          },
+          {
+            "id": "nearmiss-04",
+            "kind": "nearmiss",
+            "score": 0.6956413619671646
+          },
+          {
+            "id": "nearmiss-05",
+            "kind": "nearmiss",
+            "score": 0.6259277449702187
+          }
+        ]
+      },
+      "rerankDepth": 0,
+      "spentN": 44.44800000000005
+    },
+    "tokens-vector-only": {
+      "vector": {
+        "ranks": [
+          2,
+          2,
+          5,
+          3,
+          1,
+          12,
+          1,
+          6,
+          2,
+          2,
+          4,
+          1,
+          2,
+          1,
+          1,
+          4,
+          1,
+          6,
+          5,
+          14,
+          1,
+          1,
+          2,
+          1,
+          1,
+          1,
+          1,
+          3,
+          1,
+          1,
+          2,
+          2,
+          1,
+          3,
+          5,
+          6,
+          2,
+          2,
+          2,
+          1,
+          1,
+          2,
+          1,
+          1,
+          1,
+          1,
+          2,
+          1,
+          1,
+          1
+        ],
+        "metrics": {
+          "chunks": 24,
+          "meanChunkSec": 74.52666666666669,
+          "recall1": 0.48,
+          "recall3": 0.8,
+          "recall5": 0.9,
+          "mrr": 0.665095238095238,
+          "chanceRecall1": 0.041666666666666664,
+          "chanceRecall3": 0.125,
+          "chanceRecall5": 0.20833333333333334,
+          "chanceMrr": 0.15733159073972944
+        },
+        "best": [
+          {
+            "id": "leopard-01",
+            "kind": "answerable",
+            "score": 0.7225468155328885
+          },
+          {
+            "id": "leopard-02",
+            "kind": "answerable",
+            "score": 0.7464065289550401
+          },
+          {
+            "id": "leopard-03",
+            "kind": "answerable",
+            "score": 0.6943322129599135
+          },
+          {
+            "id": "leopard-04",
+            "kind": "answerable",
+            "score": 0.7631857054561295
+          },
+          {
+            "id": "leopard-05",
+            "kind": "answerable",
+            "score": 0.7612953838710593
+          },
+          {
+            "id": "leopard-06",
+            "kind": "answerable",
+            "score": 0.6163457327414233
+          },
+          {
+            "id": "leopard-07",
+            "kind": "answerable",
+            "score": 0.7466835803369508
+          },
+          {
+            "id": "leopard-08",
+            "kind": "answerable",
+            "score": 0.7381054401586953
+          },
+          {
+            "id": "leopard-09",
+            "kind": "answerable",
+            "score": 0.772318704307343
+          },
+          {
+            "id": "leopard-10",
+            "kind": "answerable",
+            "score": 0.7197443923812882
+          },
+          {
+            "id": "leopard-11",
+            "kind": "answerable",
+            "score": 0.7188736803125492
+          },
+          {
+            "id": "leopard-12",
+            "kind": "answerable",
+            "score": 0.6595587554142365
+          },
+          {
+            "id": "leopard-13",
+            "kind": "answerable",
+            "score": 0.7422633987487718
+          },
+          {
+            "id": "leopard-14",
+            "kind": "answerable",
+            "score": 0.7528441488216514
+          },
+          {
+            "id": "warprayer-01",
+            "kind": "answerable",
+            "score": 0.7049796061995155
+          },
+          {
+            "id": "warprayer-02",
+            "kind": "answerable",
+            "score": 0.5831333189614527
+          },
+          {
+            "id": "warprayer-03",
+            "kind": "answerable",
+            "score": 0.6489461440540818
+          },
+          {
+            "id": "warprayer-04",
+            "kind": "answerable",
+            "score": 0.6885904159534709
+          },
+          {
+            "id": "warprayer-05",
+            "kind": "answerable",
+            "score": 0.7140069883945735
+          },
+          {
+            "id": "warprayer-06",
+            "kind": "answerable",
+            "score": 0.635479514346033
+          },
+          {
+            "id": "warprayer-07",
+            "kind": "answerable",
+            "score": 0.7303198129230409
+          },
+          {
+            "id": "warprayer-08",
+            "kind": "answerable",
+            "score": 0.7095056741333277
+          },
+          {
+            "id": "warprayer-09",
+            "kind": "answerable",
+            "score": 0.6209800763869076
+          },
+          {
+            "id": "warprayer-10",
+            "kind": "answerable",
+            "score": 0.775527372217303
+          },
+          {
+            "id": "warprayer-11",
+            "kind": "answerable",
+            "score": 0.7472337364994123
+          },
+          {
+            "id": "warprayer-12",
+            "kind": "answerable",
+            "score": 0.744257440048905
+          },
+          {
+            "id": "warprayer-13",
+            "kind": "answerable",
+            "score": 0.7206044257525513
+          },
+          {
+            "id": "warprayer-14",
+            "kind": "answerable",
+            "score": 0.6886345800112246
+          },
+          {
+            "id": "packletide-01",
+            "kind": "answerable",
+            "score": 0.8142715671227906
+          },
+          {
+            "id": "packletide-02",
+            "kind": "answerable",
+            "score": 0.6868098731857373
+          },
+          {
+            "id": "packletide-03",
+            "kind": "answerable",
+            "score": 0.79999200980424
+          },
+          {
+            "id": "packletide-04",
+            "kind": "answerable",
+            "score": 0.690208588283711
+          },
+          {
+            "id": "packletide-05",
+            "kind": "answerable",
+            "score": 0.6816136893431005
+          },
+          {
+            "id": "packletide-06",
+            "kind": "answerable",
+            "score": 0.7758986175872866
+          },
+          {
+            "id": "packletide-07",
+            "kind": "answerable",
+            "score": 0.6949341753935645
+          },
+          {
+            "id": "packletide-08",
+            "kind": "answerable",
+            "score": 0.6755566373108821
+          },
+          {
+            "id": "packletide-09",
+            "kind": "answerable",
+            "score": 0.7012305970535937
+          },
+          {
+            "id": "packletide-10",
+            "kind": "answerable",
+            "score": 0.7178244516742451
+          },
+          {
+            "id": "packletide-11",
+            "kind": "answerable",
+            "score": 0.7231965912775468
+          },
+          {
+            "id": "packletide-12",
+            "kind": "answerable",
+            "score": 0.7707053588967702
+          },
+          {
+            "id": "packletide-13",
+            "kind": "answerable",
+            "score": 0.7364756550539613
+          },
+          {
+            "id": "packletide-14",
+            "kind": "answerable",
+            "score": 0.6583067856489558
+          },
+          {
+            "id": "aow-01",
+            "kind": "answerable",
+            "score": 0.744922426508673
+          },
+          {
+            "id": "aow-02",
+            "kind": "answerable",
+            "score": 0.7590525969219961
+          },
+          {
+            "id": "aow-03",
+            "kind": "answerable",
+            "score": 0.6905314137482239
+          },
+          {
+            "id": "aow-04",
+            "kind": "answerable",
+            "score": 0.7653741747948022
+          },
+          {
+            "id": "aow-05",
+            "kind": "answerable",
+            "score": 0.6283774456308427
+          },
+          {
+            "id": "aow-06",
+            "kind": "answerable",
+            "score": 0.7027909506750193
+          },
+          {
+            "id": "aow-07",
+            "kind": "answerable",
+            "score": 0.6140112227472619
+          },
+          {
+            "id": "aow-08",
+            "kind": "answerable",
+            "score": 0.6534543403408294
+          },
+          {
+            "id": "offtopic-01",
+            "kind": "offtopic",
+            "score": 0.529259722503238
+          },
+          {
+            "id": "offtopic-02",
+            "kind": "offtopic",
+            "score": 0.5524374508675697
+          },
+          {
+            "id": "offtopic-03",
+            "kind": "offtopic",
+            "score": 0.4274177705825468
+          },
+          {
+            "id": "offtopic-04",
+            "kind": "offtopic",
+            "score": 0.4993575390687363
+          },
+          {
+            "id": "offtopic-05",
+            "kind": "offtopic",
+            "score": 0.4941088196965629
+          },
+          {
+            "id": "nearmiss-01",
+            "kind": "nearmiss",
+            "score": 0.6846930300076741
+          },
+          {
+            "id": "nearmiss-02",
+            "kind": "nearmiss",
+            "score": 0.6661042463285162
+          },
+          {
+            "id": "nearmiss-03",
+            "kind": "nearmiss",
+            "score": 0.7602676502822394
+          },
+          {
+            "id": "nearmiss-04",
+            "kind": "nearmiss",
+            "score": 0.6965069314701369
+          },
+          {
+            "id": "nearmiss-05",
+            "kind": "nearmiss",
+            "score": 0.6311837036962151
+          }
+        ]
+      },
+      "rerankDepth": 0,
+      "spentN": 38.728
+    },
+    "time-vector-only": {
+      "vector": {
+        "ranks": [
+          1,
+          4,
+          9,
+          6,
+          1,
+          3,
+          1,
+          1,
+          8,
+          1,
+          5,
+          1,
+          1,
+          2,
+          1,
+          1,
+          1,
+          1,
+          7,
+          15,
+          1,
+          2,
+          2,
+          1,
+          1,
+          1,
+          1,
+          7,
+          1,
+          1,
+          2,
+          1,
+          1,
+          7,
+          6,
+          8,
+          2,
+          3,
+          1,
+          2,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          2,
+          1
+        ],
+        "metrics": {
+          "chunks": 31,
+          "meanChunkSec": 57.67612903225806,
+          "recall1": 0.6,
+          "recall3": 0.78,
+          "recall5": 0.82,
+          "mrr": 0.7161269841269841,
+          "chanceRecall1": 0.03225806451612903,
+          "chanceRecall3": 0.0967741935483871,
+          "chanceRecall5": 0.16129032258064516,
+          "chanceMrr": 0.12991113533666193
+        },
+        "best": [
+          {
+            "id": "leopard-01",
+            "kind": "answerable",
+            "score": 0.7116165902341521
+          },
+          {
+            "id": "leopard-02",
+            "kind": "answerable",
+            "score": 0.7401936902441945
+          },
+          {
+            "id": "leopard-03",
+            "kind": "answerable",
+            "score": 0.6743266744255191
+          },
+          {
+            "id": "leopard-04",
+            "kind": "answerable",
+            "score": 0.7505832534691109
+          },
+          {
+            "id": "leopard-05",
+            "kind": "answerable",
+            "score": 0.7868974979392538
+          },
+          {
+            "id": "leopard-06",
+            "kind": "answerable",
+            "score": 0.5990088914181807
+          },
+          {
+            "id": "leopard-07",
+            "kind": "answerable",
+            "score": 0.7783386897486214
+          },
+          {
+            "id": "leopard-08",
+            "kind": "answerable",
+            "score": 0.7746539770952969
+          },
+          {
+            "id": "leopard-09",
+            "kind": "answerable",
+            "score": 0.7598426636001585
+          },
+          {
+            "id": "leopard-10",
+            "kind": "answerable",
+            "score": 0.7223400665097915
+          },
+          {
+            "id": "leopard-11",
+            "kind": "answerable",
+            "score": 0.7160798626171728
+          },
+          {
+            "id": "leopard-12",
+            "kind": "answerable",
+            "score": 0.7035259061926062
+          },
+          {
+            "id": "leopard-13",
+            "kind": "answerable",
+            "score": 0.7439662852192133
+          },
+          {
+            "id": "leopard-14",
+            "kind": "answerable",
+            "score": 0.7776033095672992
+          },
+          {
+            "id": "warprayer-01",
+            "kind": "answerable",
+            "score": 0.6700654185330616
+          },
+          {
+            "id": "warprayer-02",
+            "kind": "answerable",
+            "score": 0.6330048621946782
+          },
+          {
+            "id": "warprayer-03",
+            "kind": "answerable",
+            "score": 0.6608411521425783
+          },
+          {
+            "id": "warprayer-04",
+            "kind": "answerable",
+            "score": 0.6994433021311667
+          },
+          {
+            "id": "warprayer-05",
+            "kind": "answerable",
+            "score": 0.720039418206969
+          },
+          {
+            "id": "warprayer-06",
+            "kind": "answerable",
+            "score": 0.6339689351581186
+          },
+          {
+            "id": "warprayer-07",
+            "kind": "answerable",
+            "score": 0.7509214816993915
+          },
+          {
+            "id": "warprayer-08",
+            "kind": "answerable",
+            "score": 0.7058063512043434
+          },
+          {
+            "id": "warprayer-09",
+            "kind": "answerable",
+            "score": 0.6427160168624247
+          },
+          {
+            "id": "warprayer-10",
+            "kind": "answerable",
+            "score": 0.7776577634064092
+          },
+          {
+            "id": "warprayer-11",
+            "kind": "answerable",
+            "score": 0.8109196649718837
+          },
+          {
+            "id": "warprayer-12",
+            "kind": "answerable",
+            "score": 0.7832566409912533
+          },
+          {
+            "id": "warprayer-13",
+            "kind": "answerable",
+            "score": 0.7546018668600754
+          },
+          {
+            "id": "warprayer-14",
+            "kind": "answerable",
+            "score": 0.6945239453458061
+          },
+          {
+            "id": "packletide-01",
+            "kind": "answerable",
+            "score": 0.8213646772766835
+          },
+          {
+            "id": "packletide-02",
+            "kind": "answerable",
+            "score": 0.7080503851989034
+          },
+          {
+            "id": "packletide-03",
+            "kind": "answerable",
+            "score": 0.8042642902770683
+          },
+          {
+            "id": "packletide-04",
+            "kind": "answerable",
+            "score": 0.7373837253877936
+          },
+          {
+            "id": "packletide-05",
+            "kind": "answerable",
+            "score": 0.694867832305758
+          },
+          {
+            "id": "packletide-06",
+            "kind": "answerable",
+            "score": 0.7693043899976386
+          },
+          {
+            "id": "packletide-07",
+            "kind": "answerable",
+            "score": 0.6797732112007455
+          },
+          {
+            "id": "packletide-08",
+            "kind": "answerable",
+            "score": 0.6650698857319131
+          },
+          {
+            "id": "packletide-09",
+            "kind": "answerable",
+            "score": 0.7182632995198003
+          },
+          {
+            "id": "packletide-10",
+            "kind": "answerable",
+            "score": 0.7269056981936526
+          },
+          {
+            "id": "packletide-11",
+            "kind": "answerable",
+            "score": 0.7616844282364565
+          },
+          {
+            "id": "packletide-12",
+            "kind": "answerable",
+            "score": 0.6645255212554354
+          },
+          {
+            "id": "packletide-13",
+            "kind": "answerable",
+            "score": 0.7396780667369312
+          },
+          {
+            "id": "packletide-14",
+            "kind": "answerable",
+            "score": 0.7235973233406469
+          },
+          {
+            "id": "aow-01",
+            "kind": "answerable",
+            "score": 0.7499335745026249
+          },
+          {
+            "id": "aow-02",
+            "kind": "answerable",
+            "score": 0.8114946085269684
+          },
+          {
+            "id": "aow-03",
+            "kind": "answerable",
+            "score": 0.7009315369338955
+          },
+          {
+            "id": "aow-04",
+            "kind": "answerable",
+            "score": 0.7824113286369888
+          },
+          {
+            "id": "aow-05",
+            "kind": "answerable",
+            "score": 0.6350090773791426
+          },
+          {
+            "id": "aow-06",
+            "kind": "answerable",
+            "score": 0.8105220549790917
+          },
+          {
+            "id": "aow-07",
+            "kind": "answerable",
+            "score": 0.6050270743620697
+          },
+          {
+            "id": "aow-08",
+            "kind": "answerable",
+            "score": 0.6506732302381497
+          },
+          {
+            "id": "offtopic-01",
+            "kind": "offtopic",
+            "score": 0.5346756033475714
+          },
+          {
+            "id": "offtopic-02",
+            "kind": "offtopic",
+            "score": 0.5392219231891762
+          },
+          {
+            "id": "offtopic-03",
+            "kind": "offtopic",
+            "score": 0.4432450385160497
+          },
+          {
+            "id": "offtopic-04",
+            "kind": "offtopic",
+            "score": 0.4941036038750208
+          },
+          {
+            "id": "offtopic-05",
+            "kind": "offtopic",
+            "score": 0.5028980961534708
+          },
+          {
+            "id": "nearmiss-01",
+            "kind": "nearmiss",
+            "score": 0.666259717198236
+          },
+          {
+            "id": "nearmiss-02",
+            "kind": "nearmiss",
+            "score": 0.658814478961377
+          },
+          {
+            "id": "nearmiss-03",
+            "kind": "nearmiss",
+            "score": 0.7509379192089737
+          },
+          {
+            "id": "nearmiss-04",
+            "kind": "nearmiss",
+            "score": 0.7084904523940458
+          },
+          {
+            "id": "nearmiss-05",
+            "kind": "nearmiss",
+            "score": 0.6309162389796426
+          }
+        ]
+      },
+      "rerankDepth": 0,
+      "spentN": 36.161
+    },
+    "sentence-first-run": {
+      "note": "The first offline run (session 255fa53d, 2026-12-16 00:45 UTC, 208.04 N, rerank depth 20). It saved results only at the end and stopped at its cap first, so only its summary line in the run log survives; per-question ranks were lost. Recall@5 was not logged.",
+      "vector": {
+        "metrics": {
+          "chunks": 26,
+          "recall1": 0.54,
+          "recall3": 0.86,
+          "mrr": 0.705
+        }
+      },
+      "rerank": {
+        "metrics": {
+          "chunks": 26,
+          "recall1": 0.62,
+          "recall3": 0.84,
+          "mrr": 0.737
+        }
+      },
+      "rerankDepth": 20,
+      "spentN": 208.04
+    }
+  }
+}

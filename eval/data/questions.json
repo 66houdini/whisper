@@ -1,0 +1,602 @@
+[
+  {
+    "id": "leopard-01",
+    "item": "leopard",
+    "kind": "answerable",
+    "question": "According to the Leopard Man, what can anybody beat a lion with?",
+    "answer": "An ordinary stick, as long as you stay sober.",
+    "quote": "Anybody could whip a lion to a standstill with an ordinary stick",
+    "spanStartSec": 87.2,
+    "spanEndSec": 90.7
+  },
+  {
+    "id": "leopard-02",
+    "item": "leopard",
+    "kind": "answerable",
+    "question": "What injury did a tigress give the Leopard Man?",
+    "answer": "She reached for his shoulder and went down to the bone.",
+    "quote": "one recent one where a tigress had reached for his shoulder and gone down to the bone",
+    "spanStartSec": 113.92,
+    "spanEndSec": 118.12
+  },
+  {
+    "id": "leopard-03",
+    "item": "leopard",
+    "kind": "answerable",
+    "question": "What does the Leopard Man's right arm look like?",
+    "answer": "As though it had gone through a threshing machine.",
+    "quote": "looked as though it had gone through a threshing machine",
+    "spanStartSec": 124.3,
+    "spanEndSec": 127.02
+  },
+  {
+    "id": "leopard-04",
+    "item": "leopard",
+    "kind": "answerable",
+    "question": "When do the Leopard Man's old wounds bother him?",
+    "answer": "When rainy weather comes on.",
+    "quote": "only the old wounds bothered him somewhat when rainy weather came on",
+    "spanStartSec": 131.92,
+    "spanEndSec": 136.07999999999998
+  },
+  {
+    "id": "leopard-05",
+    "item": "leopard",
+    "kind": "answerable",
+    "question": "How did the man who hated the lion-tamer finally see what he had waited for?",
+    "answer": "The lion crunched down on the tamer's head.",
+    "quote": "The lion crunched down, and there wasn’t any need to call a doctor",
+    "spanStartSec": 180.02,
+    "spanEndSec": 184.4
+  },
+  {
+    "id": "leopard-06",
+    "item": "leopard",
+    "kind": "answerable",
+    "question": "What was Madame de Ville's act in the circus?",
+    "answer": "Trapeze work, diving from under the roof into a net.",
+    "quote": "She did trapeze work and used to dive from under the roof into a net",
+    "spanStartSec": 208.6,
+    "spanEndSec": 212.74
+  },
+  {
+    "id": "leopard-07",
+    "item": "leopard",
+    "kind": "answerable",
+    "question": "What did De Ville do to the ring-master who called him a frog-eater?",
+    "answer": "Pinned him to a board with thrown knives in front of the audience.",
+    "quote": "De Ville kept the air on fire with his knives",
+    "spanStartSec": 238.26,
+    "spanEndSec": 240.92
+  },
+  {
+    "id": "leopard-08",
+    "item": "leopard",
+    "kind": "answerable",
+    "question": "Which lion did Wallace prefer for his head-in-the-mouth trick?",
+    "answer": "Augustus, a big good-natured lion.",
+    "quote": "he preferred Augustus, a big, good-natured beast",
+    "spanStartSec": 276.9,
+    "spanEndSec": 279.96
+  },
+  {
+    "id": "leopard-09",
+    "item": "leopard",
+    "kind": "answerable",
+    "question": "What interrupted the Leopard Man while he was telling the story?",
+    "answer": "A wolf seized a monkey's paw through the cage bars.",
+    "quote": "had had its paw seized by a big gray wolf",
+    "spanStartSec": 310.96,
+    "spanEndSec": 313.76
+  },
+  {
+    "id": "leopard-10",
+    "item": "leopard",
+    "kind": "answerable",
+    "question": "How did the Leopard Man stop the wolf?",
+    "answer": "He hit it on the nose with his light cane.",
+    "quote": "dealt the wolf a sharp blow on the nose with the light cane he carried",
+    "spanStartSec": 328.28,
+    "spanEndSec": 332
+  },
+  {
+    "id": "leopard-11",
+    "item": "leopard",
+    "kind": "answerable",
+    "question": "How did Wallace humiliate De Ville?",
+    "answer": "He shoved De Ville's head into a bucket of paste.",
+    "quote": "shoved De Ville’s head into a bucket of paste",
+    "spanStartSec": 351.24,
+    "spanEndSec": 353.22
+  },
+  {
+    "id": "leopard-12",
+    "item": "leopard",
+    "kind": "answerable",
+    "question": "Why was the narrator looking for Red Denny?",
+    "answer": "Red Denny had walked off with his pocket-knife.",
+    "quote": "who had walked off with my pocket-knife",
+    "spanStartSec": 393.06,
+    "spanEndSec": 395.02
+  },
+  {
+    "id": "leopard-13",
+    "item": "leopard",
+    "kind": "answerable",
+    "question": "What did De Ville do as he walked behind Wallace in the dressing tent?",
+    "answer": "Pretended to mop his face with a handkerchief.",
+    "quote": "De Ville drew his handkerchief from his pocket, made as though to mop the sweat from his face",
+    "spanStartSec": 430.94,
+    "spanEndSec": 435.8
+  },
+  {
+    "id": "leopard-14",
+    "item": "leopard",
+    "kind": "answerable",
+    "question": "Why did the lion close its jaws on Wallace's head?",
+    "answer": "De Ville had dropped snuff on Wallace's hair and the lion sneezed.",
+    "quote": "Snuff—that De Ville dropped on his hair in the dressing tent",
+    "spanStartSec": 519.26,
+    "spanEndSec": 522.64
+  },
+  {
+    "id": "warprayer-01",
+    "item": "warprayer",
+    "kind": "answerable",
+    "question": "What happened to the few people who disapproved of the war?",
+    "answer": "They were warned so sternly that they shrank out of sight.",
+    "quote": "straightway got such a stern and angry warning that for their personal safety’s sake they quickly shrank out of sight",
+    "spanStartSec": 99.88,
+    "spanEndSec": 106.3
+  },
+  {
+    "id": "warprayer-02",
+    "item": "warprayer",
+    "kind": "answerable",
+    "question": "What did the crowds do at the nightly mass meetings?",
+    "answer": "They listened, panting, to patriotic speeches.",
+    "quote": "nightly the packed mass meetings listened, panting, to patriot oratory",
+    "spanStartSec": 59.38,
+    "spanEndSec": 64.78
+  },
+  {
+    "id": "warprayer-03",
+    "item": "warprayer",
+    "kind": "answerable",
+    "question": "When were the battalions due to leave for the front?",
+    "answer": "The day after the Sunday service.",
+    "quote": "Sunday morning came--next day the battalions would leave for the front",
+    "spanStartSec": 109.38,
+    "spanEndSec": 113.84
+  },
+  {
+    "id": "warprayer-04",
+    "item": "warprayer",
+    "kind": "answerable",
+    "question": "What scripture was read in the church service?",
+    "answer": "A war chapter from the Old Testament.",
+    "quote": "a war chapter from the Old Testament was read",
+    "spanStartSec": 163.82,
+    "spanEndSec": 166.92000000000002
+  },
+  {
+    "id": "warprayer-05",
+    "item": "warprayer",
+    "kind": "answerable",
+    "question": "What came right after the first prayer?",
+    "answer": "An organ burst that shook the building.",
+    "quote": "it was followed by an organ burst that shook the building",
+    "spanStartSec": 169.02,
+    "spanEndSec": 172.57999999999998
+  },
+  {
+    "id": "warprayer-06",
+    "item": "warprayer",
+    "kind": "answerable",
+    "question": "What did the stranger's hair look like?",
+    "answer": "White, falling in a frothy cataract to his shoulders.",
+    "quote": "his white hair descending in a frothy cataract to his shoulders",
+    "spanStartSec": 240.16,
+    "spanEndSec": 243.56
+  },
+  {
+    "id": "warprayer-07",
+    "item": "warprayer",
+    "kind": "answerable",
+    "question": "With what words did the pastor end his long prayer?",
+    "answer": "Bless our arms, grant us the victory, O Lord our God.",
+    "quote": "Bless our arms, grant us the victory, O Lord our God",
+    "spanStartSec": 270.78,
+    "spanEndSec": 274.56
+  },
+  {
+    "id": "warprayer-08",
+    "item": "warprayer",
+    "kind": "answerable",
+    "question": "Where did the stranger say he came from?",
+    "answer": "From the Throne, with a message from Almighty God.",
+    "quote": "I come from the Throne--bearing a message from Almighty God!",
+    "spanStartSec": 296.18,
+    "spanEndSec": 300.88
+  },
+  {
+    "id": "warprayer-09",
+    "item": "warprayer",
+    "kind": "answerable",
+    "question": "What example about rain does the stranger give?",
+    "answer": "Praying for rain on your crop may curse a neighbour's crop.",
+    "quote": "If you pray for the blessing of rain upon your crop which needs it",
+    "spanStartSec": 363.56,
+    "spanEndSec": 367.44
+  },
+  {
+    "id": "warprayer-10",
+    "item": "warprayer",
+    "kind": "answerable",
+    "question": "How many prayers does the stranger say the pastor prayed?",
+    "answer": "Two: one uttered, one not.",
+    "quote": "Is it one prayer? No, it is two--one uttered, the other not.",
+    "spanStartSec": 336.84000000000003,
+    "spanEndSec": 342.64
+  },
+  {
+    "id": "warprayer-11",
+    "item": "warprayer",
+    "kind": "answerable",
+    "question": "What does the unspoken prayer ask to do to the enemy's soldiers?",
+    "answer": "Tear them to bloody shreds with shells.",
+    "quote": "help us to tear their soldiers to bloody shreds with our shells",
+    "spanStartSec": 447.42,
+    "spanEndSec": 450.92
+  },
+  {
+    "id": "warprayer-12",
+    "item": "warprayer",
+    "kind": "answerable",
+    "question": "What does the unspoken prayer ask for the enemy's widows?",
+    "answer": "To wring their hearts with unavailing grief.",
+    "quote": "help us to wring the hearts of their unoffending widows with unavailing grief",
+    "spanStartSec": 467.26,
+    "spanEndSec": 471.96
+  },
+  {
+    "id": "warprayer-13",
+    "item": "warprayer",
+    "kind": "answerable",
+    "question": "What does the prayer ask the white snow be stained with?",
+    "answer": "The blood of their wounded feet.",
+    "quote": "stain the white snow with the blood of their wounded feet",
+    "spanStartSec": 507.72,
+    "spanEndSec": 510.48
+  },
+  {
+    "id": "warprayer-14",
+    "item": "warprayer",
+    "kind": "answerable",
+    "question": "What did people decide about the stranger afterwards?",
+    "answer": "That he was a lunatic.",
+    "quote": "It was believed afterward that the man was a lunatic",
+    "spanStartSec": 536.1800000000001,
+    "spanEndSec": 540.3199999999999
+  },
+  {
+    "id": "packletide-01",
+    "item": "packletide",
+    "kind": "answerable",
+    "question": "What made Mrs Packletide decide to shoot a tiger?",
+    "answer": "Loona Bimberton had been flown eleven miles by an Algerian aviator and talked of nothing else.",
+    "quote": "Loona Bimberton had recently been carried eleven miles in an aeroplane by an Algerian aviator",
+    "spanStartSec": 48.52,
+    "spanEndSec": 54.68
+  },
+  {
+    "id": "packletide-02",
+    "item": "packletide",
+    "kind": "answerable",
+    "question": "What birthday present did Mrs Packletide plan for Loona Bimberton?",
+    "answer": "A tiger-claw brooch.",
+    "quote": "the tiger-claw brooch that she was going to give Loona Bimberton on her next birthday",
+    "spanStartSec": 85.58,
+    "spanEndSec": 90.64
+  },
+  {
+    "id": "packletide-03",
+    "item": "packletide",
+    "kind": "answerable",
+    "question": "How much did Mrs Packletide offer for the chance to shoot a tiger?",
+    "answer": "A thousand rupees.",
+    "quote": "Mrs. Packletide had offered a thousand rupees for the opportunity of shooting a tiger",
+    "spanStartSec": 109.46,
+    "spanEndSec": 114.94
+  },
+  {
+    "id": "packletide-04",
+    "item": "packletide",
+    "kind": "answerable",
+    "question": "How did the villagers keep the tiger from wandering off?",
+    "answer": "They left cheap goats about carelessly, and children watched the jungle edge.",
+    "quote": "the cheaper kinds of goats were left about with elaborate carelessness",
+    "spanStartSec": 155.42000000000002,
+    "spanEndSec": 159.68
+  },
+  {
+    "id": "packletide-05",
+    "item": "packletide",
+    "kind": "answerable",
+    "question": "What was the villagers' main worry before the shoot?",
+    "answer": "That the tiger would die of old age first.",
+    "quote": "The one great anxiety was lest he should die of old age",
+    "spanStartSec": 163.46,
+    "spanEndSec": 167.7
+  },
+  {
+    "id": "packletide-06",
+    "item": "packletide",
+    "kind": "answerable",
+    "question": "Where did Mrs Packletide wait for the tiger?",
+    "answer": "On a platform built in a tree.",
+    "quote": "A platform had been constructed in a comfortable and conveniently placed tree",
+    "spanStartSec": 189.22,
+    "spanEndSec": 194.56
+  },
+  {
+    "id": "packletide-07",
+    "item": "packletide",
+    "kind": "answerable",
+    "question": "What did Mrs Packletide bring to pass the time while waiting?",
+    "answer": "A thumbnail pack of patience cards.",
+    "quote": "a thumbnail pack of patience cards",
+    "spanStartSec": 218.3,
+    "spanEndSec": 220.14
+  },
+  {
+    "id": "packletide-08",
+    "item": "packletide",
+    "kind": "answerable",
+    "question": "Who was Mrs Packletide's paid companion?",
+    "answer": "Miss Louisa Mebbin.",
+    "quote": "her paid companion, Miss Mebbin",
+    "spanStartSec": 198.07999999999998,
+    "spanEndSec": 200.01999999999998
+  },
+  {
+    "id": "packletide-09",
+    "item": "packletide",
+    "kind": "answerable",
+    "question": "What did Mrs Packletide's shot actually hit?",
+    "answer": "The goat.",
+    "quote": "the goat was in death-throes from a mortal bullet-wound",
+    "spanStartSec": 377.38,
+    "spanEndSec": 380.14
+  },
+  {
+    "id": "packletide-10",
+    "item": "packletide",
+    "kind": "answerable",
+    "question": "What killed the tiger?",
+    "answer": "Heart failure from the rifle's report, helped by old age.",
+    "quote": "the beast of prey had succumbed to heart-failure, caused by the sudden report of the rifle",
+    "spanStartSec": 388.28,
+    "spanEndSec": 393.56
+  },
+  {
+    "id": "packletide-11",
+    "item": "packletide",
+    "kind": "answerable",
+    "question": "How did Loona Bimberton react to the tiger photographs?",
+    "answer": "She refused to look at an illustrated paper for weeks.",
+    "quote": "she refused to look at an illustrated paper for weeks",
+    "spanStartSec": 432.7,
+    "spanEndSec": 436.15999999999997
+  },
+  {
+    "id": "packletide-12",
+    "item": "packletide",
+    "kind": "answerable",
+    "question": "As whom did Mrs Packletide go to the County Costume Ball?",
+    "answer": "Diana.",
+    "quote": "went to the County Costume Ball in the character of Diana",
+    "spanStartSec": 465.02,
+    "spanEndSec": 468.92
+  },
+  {
+    "id": "packletide-13",
+    "item": "packletide",
+    "kind": "answerable",
+    "question": "What did Miss Mebbin say she would like to buy?",
+    "answer": "A week-end cottage near Dorking.",
+    "quote": "I've seen a week-end cottage near Dorking that I should rather like to buy",
+    "spanStartSec": 540.2,
+    "spanEndSec": 546.12
+  },
+  {
+    "id": "packletide-14",
+    "item": "packletide",
+    "kind": "answerable",
+    "question": "What did Miss Mebbin name her cottage?",
+    "answer": "Les Fauves.",
+    "quote": "christened by her \"Les Fauves,\"",
+    "spanStartSec": 561.14,
+    "spanEndSec": 562.4
+  },
+  {
+    "id": "aow-01",
+    "item": "aow",
+    "kind": "answerable",
+    "question": "Why does Sun Tzu say the art of war must not be neglected?",
+    "answer": "It is a matter of life and death, a road to safety or to ruin.",
+    "quote": "It is a matter of life and death, a road either to safety or to ruin",
+    "spanStartSec": 0.7199999999999995,
+    "spanEndSec": 5.62
+  },
+  {
+    "id": "aow-02",
+    "item": "aow",
+    "kind": "answerable",
+    "question": "How many constant factors govern the art of war?",
+    "answer": "Five.",
+    "quote": "the art of war, then, is governed by five constant factors",
+    "spanStartSec": 11.28,
+    "spanEndSec": 15.28
+  },
+  {
+    "id": "aow-03",
+    "item": "aow",
+    "kind": "answerable",
+    "question": "What does the Moral Law cause the people to do?",
+    "answer": "To be in complete accord with their ruler and follow him regardless of their lives.",
+    "quote": "causes the people to be in complete accord with their ruler",
+    "spanStartSec": 36.56,
+    "spanEndSec": 39.5
+  },
+  {
+    "id": "aow-04",
+    "item": "aow",
+    "kind": "answerable",
+    "question": "What does Heaven signify in Sun Tzu's five factors?",
+    "answer": "Night and day, cold and heat, times and seasons.",
+    "quote": "Heaven signifies night and day, cold and heat, times and seasons",
+    "spanStartSec": 45.28,
+    "spanEndSec": 51.02
+  },
+  {
+    "id": "aow-05",
+    "item": "aow",
+    "kind": "answerable",
+    "question": "What does Earth comprise?",
+    "answer": "Distances great and small, danger and security, open ground and narrow passes, the chances of life and death.",
+    "quote": "Earth comprises distances, great and small, danger and security",
+    "spanStartSec": 51.86,
+    "spanEndSec": 57.26
+  },
+  {
+    "id": "aow-06",
+    "item": "aow",
+    "kind": "answerable",
+    "question": "Which virtues does the Commander stand for?",
+    "answer": "Wisdom, sincerity, benevolence, courage and strictness.",
+    "quote": "the virtues of wisdom, sincerity, benevolence, courage and strictness",
+    "spanStartSec": 64.58,
+    "spanEndSec": 69.58
+  },
+  {
+    "id": "aow-07",
+    "item": "aow",
+    "kind": "answerable",
+    "question": "What is meant by method and discipline?",
+    "answer": "Marshalling the army in its subdivisions, ranks among officers, supply roads and control of military expenditure.",
+    "quote": "the marshalling of the army in its proper subdivisions",
+    "spanStartSec": 73.1,
+    "spanEndSec": 75.92
+  },
+  {
+    "id": "aow-08",
+    "item": "aow",
+    "kind": "answerable",
+    "question": "What is the first question to ask when comparing two sides?",
+    "answer": "Which of the two sovereigns is imbued with the Moral Law.",
+    "quote": "Which of the two sovereigns is imbued with the Moral Law",
+    "spanStartSec": 105.08,
+    "spanEndSec": 108.22
+  },
+  {
+    "id": "offtopic-01",
+    "item": null,
+    "kind": "offtopic",
+    "question": "What is the boiling point of mercury?",
+    "answer": null,
+    "quote": null,
+    "spanStartSec": null,
+    "spanEndSec": null
+  },
+  {
+    "id": "offtopic-02",
+    "item": null,
+    "kind": "offtopic",
+    "question": "Who won the 1966 FIFA World Cup?",
+    "answer": null,
+    "quote": null,
+    "spanStartSec": null,
+    "spanEndSec": null
+  },
+  {
+    "id": "offtopic-03",
+    "item": null,
+    "kind": "offtopic",
+    "question": "How do I reset a home router to its factory settings?",
+    "answer": null,
+    "quote": null,
+    "spanStartSec": null,
+    "spanEndSec": null
+  },
+  {
+    "id": "offtopic-04",
+    "item": null,
+    "kind": "offtopic",
+    "question": "What is the capital of Australia?",
+    "answer": null,
+    "quote": null,
+    "spanStartSec": null,
+    "spanEndSec": null
+  },
+  {
+    "id": "offtopic-05",
+    "item": null,
+    "kind": "offtopic",
+    "question": "How many moons does Mars have?",
+    "answer": null,
+    "quote": null,
+    "spanStartSec": null,
+    "spanEndSec": null
+  },
+  {
+    "id": "nearmiss-01",
+    "item": "leopard",
+    "kind": "nearmiss",
+    "question": "What was the Leopard Man's real name?",
+    "answer": null,
+    "quote": null,
+    "spanStartSec": null,
+    "spanEndSec": null
+  },
+  {
+    "id": "nearmiss-02",
+    "item": "warprayer",
+    "kind": "nearmiss",
+    "question": "Which war were the town's volunteers going off to fight?",
+    "answer": null,
+    "quote": null,
+    "spanStartSec": null,
+    "spanEndSec": null
+  },
+  {
+    "id": "nearmiss-03",
+    "item": "packletide",
+    "kind": "nearmiss",
+    "question": "What breed of goat was tethered as bait for the tiger?",
+    "answer": null,
+    "quote": null,
+    "spanStartSec": null,
+    "spanEndSec": null
+  },
+  {
+    "id": "nearmiss-04",
+    "item": "leopard",
+    "kind": "nearmiss",
+    "question": "What happened to De Ville after King Wallace died?",
+    "answer": null,
+    "quote": null,
+    "spanStartSec": null,
+    "spanEndSec": null
+  },
+  {
+    "id": "nearmiss-05",
+    "item": "aow",
+    "kind": "nearmiss",
+    "question": "What does Sun Tzu say about using spies?",
+    "answer": null,
+    "quote": null,
+    "spanStartSec": null,
+    "spanEndSec": null
+  }
+]

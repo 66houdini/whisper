@@ -71,6 +71,8 @@ interface Run {
   reportedN: number;
   /** A cap on real spend: reported so far plus the next call's upper bound (M6). */
   realCapMn: number | null;
+  /** The guard's cap on estimated spend: 300 N unless the run asked for up to 600 N (M7's Whisper comparison). */
+  budgetMn: number;
   asks: number;
   ledger: LocalLedger;
   e2e?: { jobId: string; runNo: number; contentHash: string; outcome?: IngestOutcome; stepCalls: Record<string, number> };
@@ -83,14 +85,18 @@ class GuardedModels implements ModelClient {
     private readonly inner: ModelClient,
     private readonly run: Run,
   ) {}
-  private admit(estimateMn: number): void {
-    if (this.run.estimatedMn + estimateMn > BUDGET_MN) {
-      throw new FatalError(`integration budget guard: ${(this.run.estimatedMn + estimateMn) / 1000} N would exceed ${BUDGET_MN / 1000} N`);
+  admit(estimateMn: number): void {
+    if (this.run.estimatedMn + estimateMn > this.run.budgetMn) {
+      throw new FatalError(`integration budget guard: ${(this.run.estimatedMn + estimateMn) / 1000} N would exceed ${this.run.budgetMn / 1000} N`);
     }
     if (this.run.realCapMn !== null && this.run.reportedN * 1000 + estimateMn > this.run.realCapMn) {
       throw new FatalError(`integration budget guard: ${this.run.reportedN.toFixed(2)} N reported plus up to ${(estimateMn / 1000).toFixed(2)} N would exceed the ${this.run.realCapMn / 1000} N real-spend cap`);
     }
     this.run.estimatedMn += estimateMn;
+  }
+  /** Adds spend measured outside the wrapped client (M7's direct Whisper calls). */
+  report(neurons: number): void {
+    this.run.reportedN += neurons;
   }
   async transcribe(req: Parameters<ModelClient["transcribe"]>[0]) {
     this.admit(costMn(config.pricing, config.models.transcribe, { kind: "audio", seconds: req.chunk.durationSec }));
@@ -176,8 +182,9 @@ async function handle(req: Request, env: Env): Promise<Response> {
 
   if (path === "/reset" && req.method === "POST") {
     const runId = crypto.randomUUID().slice(0, 8);
-    const body = (await req.json().catch(() => ({}))) as { realCapN?: number };
-    runs.set(runId, { estimatedMn: 0, reportedN: 0, realCapMn: typeof body.realCapN === "number" ? body.realCapN * 1000 : null, asks: 0, ledger: new LocalLedger(DEFAULT_LEDGER_CONFIG, clock) });
+    const body = (await req.json().catch(() => ({}))) as { realCapN?: number; budgetN?: number };
+    const budgetMn = typeof body.budgetN === "number" ? Math.min(body.budgetN, 600) * 1000 : BUDGET_MN;
+    runs.set(runId, { estimatedMn: 0, reportedN: 0, realCapMn: typeof body.realCapN === "number" ? body.realCapN * 1000 : null, budgetMn, asks: 0, ledger: new LocalLedger(DEFAULT_LEDGER_CONFIG, clock) });
     return json({ runId });
   }
 
@@ -301,6 +308,36 @@ async function handle(req: Request, env: Env): Promise<Response> {
       const { texts } = (await req.json()) as { texts: string[] };
       const r = await s.models.embed({ jobId: `it-${runId}`, texts });
       return json({ dims: r.vectors.map((v) => v.length), inputTokens: r.inputTokens });
+    }
+
+    if (path === "/model/embed-vectors") {
+      const { texts } = (await req.json()) as { texts: string[] };
+      return json(await s.models.embed({ jobId: `it-${runId}`, texts }));
+    }
+
+    if (path === "/model/transcribe-as") {
+      // M7: either Whisper model on a stored cut, called directly: the production client speaks only
+      // turbo's request shape (base64), and whisper takes a uint8 number array (config/limits.ts).
+      const { audioKey, model, durationSec } = (await req.json()) as { audioKey: string; model: string; durationSec: number };
+      if (model !== "@cf/openai/whisper" && model !== "@cf/openai/whisper-large-v3-turbo") return json({ error: `model not allowed: ${model}` }, 400);
+      const obj = await env.OBJECTS.get(audioKey);
+      if (!obj) return json({ error: "audio missing" }, 404);
+      const bytes = new Uint8Array(await obj.arrayBuffer());
+      s.models.admit(costMn(config.pricing, model, { kind: "audio", seconds: durationSec }));
+      let bin = "";
+      for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+      const input = model === "@cf/openai/whisper" ? { audio: Array.from(bytes) } : { audio: btoa(bin) };
+      const raw = (await env.AI.run(model, input)) as { words?: unknown; segments?: { words?: unknown }[]; usage?: { neurons?: unknown } };
+      const lists = Array.isArray(raw.segments) ? raw.segments.map((x) => x.words) : [raw.words];
+      const words: { word: string; start: number; end: number }[] = [];
+      for (const list of lists) {
+        if (!Array.isArray(list)) return json({ error: "unexpected transcription shape", keys: Object.keys(raw) }, 502);
+        for (const w of list as { word: string; start: number; end: number }[]) words.push({ word: String(w.word).trim(), start: Number(w.start), end: Number(w.end) });
+      }
+      const reported = typeof raw.usage?.neurons === "number" ? raw.usage.neurons : null;
+      const neurons = reported ?? costMn(config.pricing, model, { kind: "audio", seconds: durationSec }) / 1000;
+      s.models.report(neurons);
+      return json({ words, neurons, neuronsReported: reported !== null });
     }
 
     if (path === "/e2e/start") {

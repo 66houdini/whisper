@@ -1,0 +1,143 @@
+{
+  "segment": {
+    "fromSec": 180,
+    "toSec": 300
+  },
+  "references": "eval/data/segments/*.ref.txt (owner-reviewed, no corrections)",
+  "rows": [
+    {
+      "item": "leopard",
+      "model": "@cf/openai/whisper",
+      "source": "2-minute cut, test env",
+      "wer": 0.07692307692307693,
+      "substitutions": 18,
+      "deletions": 10,
+      "insertions": 2,
+      "refWords": 390,
+      "neurons": 82.28,
+      "neuronsReported": false
+    },
+    {
+      "item": "leopard",
+      "model": "@cf/openai/whisper-large-v3-turbo",
+      "source": "2-minute cut, test env",
+      "wer": 0.04871794871794872,
+      "substitutions": 11,
+      "deletions": 7,
+      "insertions": 1,
+      "refWords": 390,
+      "neurons": 93.26047540799999,
+      "neuronsReported": true
+    },
+    {
+      "item": "leopard",
+      "model": "@cf/openai/whisper-large-v3-turbo",
+      "source": "production, whole-file transcription",
+      "wer": 0.046153846153846156,
+      "substitutions": 11,
+      "deletions": 6,
+      "insertions": 1,
+      "refWords": 390,
+      "neurons": 0,
+      "neuronsReported": false
+    },
+    {
+      "item": "warprayer",
+      "model": "@cf/openai/whisper",
+      "source": "2-minute cut, test env",
+      "wer": 0.05802047781569966,
+      "substitutions": 10,
+      "deletions": 3,
+      "insertions": 4,
+      "refWords": 293,
+      "neurons": 82.28,
+      "neuronsReported": false
+    },
+    {
+      "item": "warprayer",
+      "model": "@cf/openai/whisper-large-v3-turbo",
+      "source": "2-minute cut, test env",
+      "wer": 0.017064846416382253,
+      "substitutions": 0,
+      "deletions": 0,
+      "insertions": 5,
+      "refWords": 293,
+      "neurons": 93.26047540799999,
+      "neuronsReported": true
+    },
+    {
+      "item": "warprayer",
+      "model": "@cf/openai/whisper-large-v3-turbo",
+      "source": "production, whole-file transcription",
+      "wer": 0.006825938566552901,
+      "substitutions": 0,
+      "deletions": 0,
+      "insertions": 2,
+      "refWords": 293,
+      "neurons": 0,
+      "neuronsReported": false
+    },
+    {
+      "item": "packletide",
+      "model": "@cf/openai/whisper",
+      "source": "2-minute cut, test env",
+      "wer": 0.13584905660377358,
+      "substitutions": 26,
+      "deletions": 8,
+      "insertions": 2,
+      "refWords": 265,
+      "neurons": 82.28,
+      "neuronsReported": false
+    },
+    {
+      "item": "packletide",
+      "model": "@cf/openai/whisper-large-v3-turbo",
+      "source": "2-minute cut, test env",
+      "wer": 0.033962264150943396,
+      "substitutions": 6,
+      "deletions": 0,
+      "insertions": 3,
+      "refWords": 265,
+      "neurons": 93.26047540799999,
+      "neuronsReported": true
+    },
+    {
+      "item": "packletide",
+      "model": "@cf/openai/whisper-large-v3-turbo",
+      "source": "production, whole-file transcription",
+      "wer": 0.022641509433962263,
+      "substitutions": 6,
+      "deletions": 0,
+      "insertions": 0,
+      "refWords": 265,
+      "neurons": 0,
+      "neuronsReported": false
+    }
+  ],
+  "summary": [
+    {
+      "model": "@cf/openai/whisper",
+      "source": "2-minute cut, test env",
+      "wer": 0.08755274261603375,
+      "errors": 83,
+      "refWords": 948,
+      "neurons": 246.84
+    },
+    {
+      "model": "@cf/openai/whisper-large-v3-turbo",
+      "source": "2-minute cut, test env",
+      "wer": 0.03481012658227848,
+      "errors": 33,
+      "refWords": 948,
+      "neurons": 279.781426224
+    },
+    {
+      "model": "@cf/openai/whisper-large-v3-turbo",
+      "source": "production, whole-file transcription",
+      "wer": 0.027426160337552744,
+      "errors": 26,
+      "refWords": 948,
+      "neurons": 0
+    }
+  ]
+}

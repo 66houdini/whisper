@@ -1,0 +1,43 @@
+{
+  "note": "Node on the developer machine, in-memory SQLite; an estimate, not a deployed Durable Object measurement.",
+  "measuredOn": "2026-12-18",
+  "node": "v22.13.1",
+  "results": [
+    {
+      "records": 20000,
+      "calls": {
+        "beginAttempt": {
+          "medianMs": 35.48,
+          "p95Ms": 74.3,
+          "n": 200
+        },
+        "commitAttempt": {
+          "medianMs": 37.21,
+          "p95Ms": 146.46,
+          "n": 200
+        },
+        "reserve": {
+          "medianMs": 35.71,
+          "p95Ms": 110.84,
+          "n": 200
+        },
+        "release": {
+          "medianMs": 20.19,
+          "p95Ms": 46.29,
+          "n": 200
+        },
+        "expireAttempts": {
+          "medianMs": 3.36,
+          "p95Ms": 5.18,
+          "n": 50
+        },
+        "admissionView": {
+          "medianMs": 15.83,
+          "p95Ms": 28.34,
+          "n": 200
+        }
+      },
+      "stateKb": 3552
+    }
+  ]
+}
