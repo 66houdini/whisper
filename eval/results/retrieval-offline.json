@@ -1116,6 +1116,27 @@
       },
       "rerankDepth": 0,
       "spentN": 36.161
+    },
+    "sentence-first-run": {
+      "note": "The first offline run (session 255fa53d, 2026-12-16 00:45 UTC, 208.04 N, rerank depth 20). It saved results only at the end and stopped at its cap first, so only its summary line in the run log survives; per-question ranks were lost. Recall@5 was not logged.",
+      "vector": {
+        "metrics": {
+          "chunks": 26,
+          "recall1": 0.54,
+          "recall3": 0.86,
+          "mrr": 0.705
+        }
+      },
+      "rerank": {
+        "metrics": {
+          "chunks": 26,
+          "recall1": 0.62,
+          "recall3": 0.84,
+          "mrr": 0.737
+        }
+      },
+      "rerankDepth": 20,
+      "spentN": 208.04
     }
   }
 }

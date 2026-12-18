@@ -2,7 +2,7 @@
 
 What this pipeline does on 30 minutes of public-domain speech: transcription accuracy, retrieval quality, three ways of chunking, whether answers are supported by what they cite, and what it all cost. The measurements were taken on 2026-12-15 and 2026-12-16 (UTC) against the deployed M6 version (a6f545bd) and the test environment. They describe this corpus and this setup, and are not a claim about any other.
 
-Every number below comes from a file in `eval/results/`. The scripts that produced them are in `eval/`, and `pnpm eval <command>` runs them.
+Every M7 measurement below comes from a file in `eval/results/` or `eval/data/`. The scripts that produced them are in `eval/`, and `pnpm eval <command>` runs them. Figures from earlier milestones cite their own documents, and the dashboard figures come from the owner's screenshot.
 
 ## 1. Corpus
 
@@ -53,7 +53,7 @@ Some of these "errors" are differences between the reader and the book, not mist
 | turbo in production, whole file | 2.74% (26) | 4.62% | 0.68% | 2.26% | already paid |
 
 - Turbo makes about 40% as many errors as whisper, for 13% more Neurons.
-- Turbo does better still on the whole file than on a 2-minute cut, perhaps because the cut starts and ends mid-sentence.
+- The production row is not quite like for like. It keeps only words wholly inside seconds 180–300, while the cut transcripts are scored with every word, including half-words at the cut edges. Part of production's lower WER comes from that scoring choice. Whisper and turbo on the cuts are scored the same way.
 
 ## 4. Retrieval
 
@@ -84,7 +84,7 @@ Some of these "errors" are differences between the reader and the book, not mist
 - The reranker lifts Recall@1 from 0.54 to 0.62 and leaves Recall@3 unchanged.
 - Offline and production agree to within a question.
   - The vector-only Recall@1 was 0.54 in production and in the first offline run, and 0.56 in the second offline run, on the same chunks and questions. The embeddings appear to vary slightly between calls.
-  - The first offline run's per-question results were lost to a save-at-the-end bug, so it survives only as the line in italics.
+  - The first offline run's per-question results were lost to a save-at-the-end bug, so it survives only as the line in italics, kept as `sentence-first-run` in `retrieval-offline.json`.
 
 ## 5. Relevance thresholds
 
@@ -96,7 +96,7 @@ These cutoffs were **fitted on the same 60 questions they are reported on**: the
 | cosine, production | 0.599 / 0.719 | 0.539 | 0.759 | 0.599 | 5 of 5 off-topic, 0 near-miss; 0 lost |
 | reranker, production | 0.0013 / 0.222 | 0.0045 | 0.054 | 0.0013 | 3 of 5 off-topic, 1 near-miss; 0 lost |
 
-- Production gates on cosine at 0.5. At that cutoff it caught 1 of the 5 off-topic questions, and its reranker cutoff is off (0).
+- Production's default mode gates on the reranker score, and that cutoff is off (0), so it caught none of the off-topic questions. In vector-only mode it gates on cosine at 0.5, which caught 1 of 5.
 - A cosine cutoff near 0.6 would have caught all five off-topic questions here. No cutoff on either score separates the near-miss questions, which score as high as real ones.
 - The reranker's scores are very small for most questions. Off-topic and answerable questions overlap at the bottom, so a reranker cutoff does less here than the cosine one.
 - M7 changes no production setting. These are figures for a later decision, not a change.
@@ -126,7 +126,7 @@ Fifteen answers are a spot-check, not a rate.
 | packletide | 600 s | 501.36 N | 50.14 N | 682.96 N | 1.36 | 482 s |
 | **Total** | 1,698 s | **1,425.08 N** | **50.36 N** | 1,930.69 N | 1.355 | |
 
-The estimate runs about 35% high, which is on the safe side for a budget: holds are larger than spend, never smaller.
+The estimate ran about 35% high in all three ingests, which is on the safe side for a budget.
 
 **Questions, production, over the 4-recording corpus:**
 

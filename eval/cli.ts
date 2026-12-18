@@ -1,4 +1,5 @@
 /** pnpm eval <command>: the M7 evaluation scripts. */
+import { readFileSync } from "node:fs";
 import { alignCorpus } from "./align";
 import { fetchCorpus } from "./fetch";
 import { ingestItem } from "./ingest";
@@ -6,7 +7,8 @@ import { pullWords } from "./pull-words";
 import { fillQuestionSpans } from "./questions";
 import { runDeployedThresholds } from "./deployed-thresholds";
 import { PRODUCTION_SPENT_N, runRealPath } from "./real-path";
-import { runRetrieval, TEST_ENV_LEFT_N } from "./retrieval-run";
+import { M7_TEST_ENV_SINCE, runRetrieval, TEST_ENV_CAP_N } from "./retrieval-run";
+import { productionLeftN, testEnvLeftN } from "./spend";
 import { werCompare } from "./wer-compare";
 
 const [cmd, ...args] = process.argv.slice(2);
@@ -18,8 +20,8 @@ const commands: Record<string, () => Promise<void>> = {
   questions: () => fillQuestionSpans(),
   "wer-compare": () => werCompare(),
   "deployed-thresholds": () => runDeployedThresholds(),
-  retrieval: () => runRetrieval({ vectorOnly: args.includes("--vector-only"), capN: TEST_ENV_LEFT_N, ...(args.filter((a) => !a.startsWith("--")).length ? { variants: args.filter((a) => !a.startsWith("--")) } : {}) }),
-  "real-path": () => runRealPath({ answersOnly: args.includes("--answers-only"), leftN: Number(args.find((a) => a.startsWith("--cap="))?.slice(6) ?? NaN) - PRODUCTION_SPENT_N }),
+  retrieval: () => runRetrieval({ vectorOnly: args.includes("--vector-only"), capN: testEnvLeftN(TEST_ENV_CAP_N, readFileSync("docs/integration-spend.md", "utf8"), M7_TEST_ENV_SINCE), ...(args.filter((a) => !a.startsWith("--")).length ? { variants: args.filter((a) => !a.startsWith("--")) } : {}) }),
+  "real-path": () => runRealPath({ answersOnly: args.includes("--answers-only"), leftN: productionLeftN(args.find((a) => a.startsWith("--cap="))?.slice(6), PRODUCTION_SPENT_N) }),
 };
 const run = cmd ? commands[cmd] : undefined;
 if (!run) {

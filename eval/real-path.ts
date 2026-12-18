@@ -14,8 +14,8 @@ import type { Question } from "./questions";
 import { corpusChunks } from "./retrieval-run";
 import type { GlobalChunk } from "./retrieval";
 
-/** Production spend so far in M7: three ingests (1,425.08 N) and the first check run (258.77 N). */
-export const PRODUCTION_SPENT_N = 1425.08 + 258.77;
+/** Production spend so far in M7: three ingests (1,425.08 N), the first check run (258.77 N) and the 15 answers (127.42 N). */
+export const PRODUCTION_SPENT_N = 1425.08 + 258.77 + 127.42;
 /** Upper bounds per call for the cap check: measured ~1.5 N per 20-chunk rerank, ~3–5 N per answer. */
 const BOUND_N = { retrieveRerank: 4, retrieve: 0.5, answer: 12 };
 

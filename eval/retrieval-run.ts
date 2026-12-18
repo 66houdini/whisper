@@ -11,8 +11,10 @@ import { chunkFixedTokens, chunkTimeWindows } from "./lib/chunkers";
 import type { Question } from "./questions";
 import { scoreVariant, thresholdTable, type GlobalChunk } from "./retrieval";
 
-/** 870 N approved for the test environment (raised twice by the owner), less 4.46 N (Task 3), 526.62 N (whisper vs turbo) and 208.04 N (the first, unsaved sentence run). */
-export const TEST_ENV_LEFT_N = 870 - 4.46 - 526.62 - 208.04;
+/** The test environment's M7 cap, raised twice by the owner. What is left is worked out from docs/integration-spend.md (eval/spend.ts). */
+export const TEST_ENV_CAP_N = 870;
+/** The first M7 run in docs/integration-spend.md (Task 3, 14339b03, 23:40) is after this time; the M6 runs are before it. */
+export const M7_TEST_ENV_SINCE = "2026-12-15 23:30";
 /** Small batches: the run guard admits each call at a byte bound about 4× its real cost. */
 const EMBED_BATCH = 2;
 
