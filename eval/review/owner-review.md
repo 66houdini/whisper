@@ -11,3 +11,7 @@
 
 The commit that adds this file freezes the corpus, segments and questions. Every score in
 `docs/m7-evaluation.md` is computed from this state.
+
+## Faithfulness labels (2026-12-18)
+
+The owner reviewed `eval/review/faithfulness-labels.md` and replied "Labels stand": no changes to the 15 labels.

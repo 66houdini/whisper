@@ -1,5 +1,5 @@
 {
-  "labelsBy": "Claude, reading each answer against its cited passage; reviewed by the owner (see eval/review/owner-review.md)",
+  "labelsBy": "Claude, reading each answer against its cited passage; reviewed by the owner on 2026-12-18 with no changes (see eval/review/owner-review.md)",
   "answers": [
     {
       "id": "aow-01",
