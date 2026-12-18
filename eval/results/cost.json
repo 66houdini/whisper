@@ -1,0 +1,104 @@
+{
+  "note": "All Neurons are as Workers AI reported them (usage.neurons), or priced from reported tokens where a model reports none (bge-base), or from the per-minute rate (whisper, which reports nothing). Production figures are changes in /v1/budget committedN.",
+  "ingest": {
+    "files": [
+      {
+        "id": "leopard",
+        "seconds": 541,
+        "spentN": 457.29,
+        "nPerAudioMinute": 50.72,
+        "serverEstimateN": 614.79,
+        "estimateOverReal": 1.344,
+        "readyAfterSec": 697,
+        "ledgerDay": "2026-12-15"
+      },
+      {
+        "id": "warprayer",
+        "seconds": 557,
+        "spentN": 466.43,
+        "nPerAudioMinute": 50.24,
+        "serverEstimateN": 632.94,
+        "estimateOverReal": 1.357,
+        "readyAfterSec": 769,
+        "ledgerDay": "2026-12-16"
+      },
+      {
+        "id": "packletide",
+        "seconds": 600,
+        "spentN": 501.36,
+        "nPerAudioMinute": 50.14,
+        "serverEstimateN": 682.96,
+        "estimateOverReal": 1.362,
+        "readyAfterSec": 482,
+        "ledgerDay": "2026-12-16"
+      }
+    ],
+    "total": {
+      "seconds": 1698,
+      "spentN": 1425.08,
+      "nPerAudioMinute": 50.36,
+      "serverEstimateN": 1930.69,
+      "estimateOverReal": 1.355
+    }
+  },
+  "perQuestionProduction": {
+    "retrieveWithRerank": {
+      "questions": 60,
+      "totalN": 150.11,
+      "meanN": 2.5,
+      "maxN": 2.6
+    },
+    "retrieveVectorOnly": {
+      "questions": 60,
+      "totalN": 0,
+      "meanN": 0,
+      "note": "Asked right after the rerank pass, so every question embedding came from the cache: this is the cost of a repeat, not of a fresh question."
+    },
+    "answer": {
+      "questions": 15,
+      "totalN": 127.42,
+      "meanN": 8.49,
+      "minN": 6.97,
+      "maxN": 10.4,
+      "lostFirstRunN": 108.66,
+      "note": "Each answer embeds the question, reranks the top 20 chunks across the corpus and asks llama-3.1-8b. The first run of 13 answers (108.66 N) was lost to a save-at-the-end bug and repeated."
+    },
+    "holdVsSpend": "Not recorded for the M7 answers (the client sees only spentN). M6 measured holds of about 22.4 N against 2.3-3.0 N spent on a 2-chunk clip (docs/m6-measurements.md)."
+  },
+  "m7SpendByDayUtc": {
+    "2026-12-15": {
+      "productionN": 457.29,
+      "testEnvN": 4.46
+    },
+    "2026-12-16": {
+      "productionN": 1353.98,
+      "testEnvN": 854
+    },
+    "totalN": 2669.73,
+    "capN": 2700
+  },
+  "dashboard": {
+    "readOn": "2026-12-18",
+    "source": "Workers AI dashboard screenshot from the owner, per model; the time range selector was not in view",
+    "byModelN": {
+      "@cf/openai/whisper": 248.89,
+      "@cf/openai/whisper-large-v3-turbo": "1.81k (shown rounded; 1,805-1,815)",
+      "@cf/baai/bge-base-en-v1.5": 256.15,
+      "@cf/meta/llama-3.1-8b-instruct-fp8-fast": 230.58,
+      "@cf/baai/bge-reranker-base": 334.38
+    },
+    "totalN": 2880,
+    "totalUncertaintyN": 5,
+    "coversRuns": "Every bar falls between the evening of 2026-12-15 and early 2026-12-16, which also holds M6's runs on 2026-12-15 (test environment 114.04 N, production 111.20 N before the first M7 ingest).",
+    "recordsN": {
+      "m6TestEnvN": 114.04,
+      "m6ProductionN": 111.197,
+      "m7TestEnvN": 858.46,
+      "m7ProductionN": 1811.27,
+      "total": 2894.97
+    },
+    "driftDashboardVsRecords": -0.0052,
+    "whisperCheck": "The dashboard's 248.89 N for @cf/openai/whisper equals the per-minute estimate for the two runs that used it: 246.84 N (wer-compare) + 2.06 N (Task 3, a 3 s cut) = 248.90 N.",
+    "perDay": "Not given: the screenshot shows totals per model, not per day. All M7 spend falls on 2026-12-15 and 2026-12-16 UTC."
+  }
+}
