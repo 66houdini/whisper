@@ -8,6 +8,9 @@ const DOCS: Record<string, number> = { "README.md": 1, "docs/architecture.md": 4
 const read = (f: string) => (existsSync(f) ? readFileSync(f, "utf8") : "");
 const mermaidBlocks = (text: string) => [...text.matchAll(/^```mermaid\r?\n([\s\S]*?)^```/gm)].map((m) => m[1]!);
 
+/** Where a relative link points, without its #anchor. */
+const linkPath = (file: string, target: string) => join(dirname(file), decodeURI(target.split("#")[0]!));
+
 describe.each(Object.entries(DOCS))("%s", (file, diagrams) => {
   const text = read(file);
 
@@ -15,7 +18,7 @@ describe.each(Object.entries(DOCS))("%s", (file, diagrams) => {
 
   it("docs: every relative link resolves", () => {
     const targets = [...text.matchAll(/\]\(([^)\s]+)\)/g)].map((m) => m[1]!).filter((t) => !/^(https?:|mailto:|#)/.test(t));
-    const missing = targets.filter((t) => !existsSync(join(dirname(file), decodeURI(t.split("#")[0]!))));
+    const missing = targets.filter((t) => !existsSync(linkPath(file, t)));
     expect(missing).toEqual([]);
   });
 
@@ -39,6 +42,16 @@ describe.each(Object.entries(DOCS))("%s", (file, diagrams) => {
 
 describe("docs check helpers", () => {
   it("strips an anchor before resolving a link", () => {
-    expect(existsSync(join(".", decodeURI("docs/m7-evaluation.md#7-cost".split("#")[0]!)))).toBe(true);
+    expect(linkPath("docs/architecture.md", "m7-evaluation.md#7-cost")).toBe(join("docs", "m7-evaluation.md"));
+  });
+});
+
+describe("docs/architecture.md against the code", () => {
+  it("the ingest diagram names every Workflow step in src/core/ingest.ts", () => {
+    const code = readFileSync("src/core/ingest.ts", "utf8");
+    const steps = new Set([...code.matchAll(/(?:step\.do\(|modelStep\(step, |const name = )["`]([a-z]+)/g)].map((m) => m[1]!));
+    expect([...steps].sort()).toEqual(["assemble", "chunk", "clean", "embed", "fail", "finalize", "plan", "release", "transcribe", "upsert", "verify"]);
+    const diagram = mermaidBlocks(read("docs/architecture.md"))[0] ?? "";
+    expect([...steps].filter((n) => !new RegExp(`\\b${n}\\b`).test(diagram))).toEqual([]);
   });
 });

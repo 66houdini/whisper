@@ -74,7 +74,7 @@ Deploying it themselves is not the goal (owner's choice: "Understand the work").
    - CLI upload of chunks to R2;
    - job row in D1;
    - queue;
-   - Workflow steps (transcribe, chunk, embed, index), each reserving with the ledger before the model call and settling after;
+   - Workflow steps (transcribe, assemble, clean, chunk, embed, index), each reserving with the ledger before the model call and settling after;
    - ready.
 2. **Answering a question:** a sequence diagram covering:
    - hold;

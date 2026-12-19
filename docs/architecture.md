@@ -6,7 +6,7 @@ All amounts are Neurons (N), Workers AI's billing unit. The ledger keeps them in
 
 ## 1. Ingest
 
-Audio arrives already cut into chunks. The CLI cuts it with ffmpeg on the user's machine ([`cli/whisper.ts`](../cli/whisper.ts)), because a Worker has no ffmpeg and 10 ms of CPU per request. The Worker only walks each chunk's MP3 frames to measure its length, and checks its SHA-256. Nothing is transcribed until the scheduler has reserved the job's whole estimated cost. Inside the Workflow, each paid model call is a ledger *attempt* against that reservation: begun with its estimate, committed with what Workers AI reported. Steps are named and idempotent, so a retried step reuses what an earlier try stored in R2 instead of paying again ([`src/core/ingest.ts`](../src/core/ingest.ts), [`src/core/admission.ts`](../src/core/admission.ts)).
+Audio arrives already cut into chunks. The CLI cuts it with ffmpeg on the user's machine ([`cli/whisper.ts`](../cli/whisper.ts)), because a Worker has no ffmpeg and 10 ms of CPU per request. The Worker only walks each chunk's MP3 frames to measure its length, and checks its SHA-256. Nothing is transcribed until the scheduler has reserved the job's whole estimated cost. Inside the Workflow, each paid model call is a ledger *attempt* against that reservation: begun with its estimate, committed with what Workers AI reported. Steps are named and idempotent, so a retried step reuses what an earlier try stored in R2. If a paid call's response was lost before it was stored, the retry pays for it again, and the ledger counts both ([`src/core/ingest.ts`](../src/core/ingest.ts), [`src/core/admission.ts`](../src/core/admission.ts)).
 
 ```mermaid
 sequenceDiagram
@@ -28,8 +28,10 @@ sequenceDiagram
     API->>Q: message with the job id
     Q->>API: queue consumer runs a scheduling pass
     API->>L: reserve the job's whole estimate (ingest pool, per-key quota)
-    alt reservation refused
-        API->>D1: state deferred, considered again at the next UTC reset
+    alt estimate above what a key may spend in a day
+        API->>D1: state rejected
+    else not enough left today
+        API->>D1: state deferred, considered again by later passes and at the UTC reset
     else reserved
         API->>D1: state running
         API->>WF: start the instance
@@ -40,7 +42,12 @@ sequenceDiagram
             WF->>R2: store the words
             WF->>L: commit the reported Neurons
         end
-        WF->>R2: assemble, then chunk at sentence boundaries
+        WF->>R2: assemble: one word list for the recording
+        WF->>L: clean: begin attempt
+        WF->>AI: llama-3.1-8b-instruct writes a title and summary
+        WF->>R2: store the title and summary
+        WF->>L: commit
+        WF->>R2: chunk: cut the words at sentence boundaries
         loop each batch of 100 chunks: embed:b
             WF->>L: begin attempt
             WF->>AI: bge-base-en-v1.5 embeddings
@@ -51,16 +58,18 @@ sequenceDiagram
             WF->>V: upsert with deterministic ids
             WF->>V: verify the batch is readable
         end
-        WF->>D1: finalize, state ready
+        WF->>D1: finalize, state ready (or fail, state failed)
         WF->>L: release what the reservation did not spend
     end
 ```
 
-If a step fails for good, the `fail` step marks the job failed and `release` still returns the unspent hold. The 15-minute sweep restarts running jobs whose Workflow has stopped.
+If a step fails for good, the `fail` step marks the job failed and `release` still returns the unspent hold. The 15-minute sweep starts a running job's Workflow if it never started. If the Workflow ended without finishing, the sweep fails the job and releases its hold, and the user can retry it.
 
 ## 2. Answering a question
 
-A question holds only what its first call needs, the embedding, and grows the hold to a byte bound of the chunks it found before it spends anything more. The relevance gate comes before the answer, so a question with nothing relevant does not pay for the language model ([`src/core/ask.ts`](../src/core/ask.ts)).
+A question holds only what its first call needs, the embedding, and grows the hold to a byte bound of the chunks it found before it spends anything more. The relevance gate comes before the answer, so a question it stops does not pay for the language model ([`src/core/ask.ts`](../src/core/ask.ts)).
+
+**In the default mode that gate is off.** The reranker's cutoff is 0, so only a search that finds nothing stops there. Without the reranker the cutoff is a cosine score of 0.5, and a caller can set its own with `minScore`.
 
 ```mermaid
 sequenceDiagram
@@ -83,6 +92,7 @@ sequenceDiagram
     end
     API->>V: query the key's vectors
     API->>D1: keep only chunks of the key's ready jobs
+    Note over API: nothing found ends here as "not found"
     API->>L: extend the hold to the found chunks' byte bound
     opt reranker on (the default)
         API->>L: begin attempt
@@ -90,19 +100,20 @@ sequenceDiagram
         API->>L: commit
     end
     alt top score under the gate
-        API-->>C: not found, no answer paid for
+        Note over API: not found, no answer paid for
     else retrieve mode
-        API-->>C: the top chunks with scores
+        Note over API: the top chunks with scores
     else answer mode
         API->>L: begin attempt
         API->>AI: llama-3.1-8b-instruct with numbered excerpts
         API->>L: commit
-        API-->>C: answer with citations (recording, start and end seconds)
+        Note over API: answer with citations (recording, start and end seconds)
     end
     API->>L: release the rest of the hold
+    API-->>C: the result
 ```
 
-The model can also say the answer is not in the excerpts. That answer is still paid for, and is returned as "not found".
+If the ledger refuses the first hold or its extension, the request ends with HTTP 429 and the time of the next reset. The model can also say the answer is not in the excerpts. That answer is still paid for, and is returned as "not found".
 
 ## 3. The budget's life cycle
 
@@ -113,21 +124,22 @@ stateDiagram-v2
     state "Reservation" as Res {
         [*] --> Open: reserve (refused if the pool or the key's quota cannot cover it)
         Open --> Open: extend, or begin an attempt within the hold
-        Open --> Released: release, returning what was not spent
+        Open --> Released: release, returning what was not spent (refused while an attempt is open)
         Released --> [*]
     }
     state "Attempt" as Att {
         [*] --> AttemptOpen: begin attempt, at its estimate
         AttemptOpen --> Committed: commit the reported Neurons
-        AttemptOpen --> Presumed: 15-minute sweep, no answer within the timeout
+        AttemptOpen --> Presumed: expired, no answer within 15 minutes
         Presumed --> Committed: a late commit adds only what exceeds the estimate
         Committed --> [*]
+        Presumed --> [*]
     }
 ```
 
-- **Presumed spent.** An attempt that never reports back is charged at its estimate, never at zero, because the call may have run.
+- **Presumed spent.** The 15-minute sweep expires old attempts, and so does a job waiting to release its hold. An attempt that never reports back is charged at its estimate, never at zero, because the call may have run.
 - **The day.** The ledger rolls to a new UTC day on its first operation after midnight, and today's allowance starts again. The midnight cron then runs a scheduling pass for deferred jobs.
-- **Two pools.** Ingest and questions draw from separate pools, so a backlog of audio cannot stop questions being answered. Each API key also has its own quota.
+- **Two pools.** Ingest and questions draw from separate pools, so ingest cannot use up the Neurons kept for questions. Each API key also has one daily quota across both pools, so a key's own ingest can still use up what it could spend on questions.
 
 ## 4. Code layout
 
@@ -141,9 +153,11 @@ flowchart TB
         core["src/core: ingest, ask, admission, ledger math, pricing, chunking, MP3 frames"]
         ports["src/core/ports.ts: interfaces"]
         adapters -->|implements| ports
-        core -->|depends only on| ports
+        core -->|reaches services only through| ports
+        adapters -->|HTTP API and ledger store call| core
     end
-    cli["cli/: split MP3, upload, ingest, ask"] -->|HTTPS| worker
+    cli["cli/: cut audio, upload, ingest, ask"] -->|HTTPS| worker
+    cli -->|chunk plan| core
     sim["sim/: deterministic simulator, planted bugs, fuzzer"] -->|in-memory fakes| core
     tests["test/: unit and property tests, integration tests"] --> core
     tests -->|integration Worker| adapters
@@ -151,5 +165,6 @@ flowchart TB
     eval -->|test Worker| adapters
     scripts["scripts/: ledger benchmark, deployed concurrency run"] -->|ledger store| adapters
     scripts -->|HTTPS| worker
-    config["config/limits.ts: dated Cloudflare facts"] --> core
+    config["config/limits.ts: dated Cloudflare facts"] -->|test that rates match| tests
+    config --> sim
 ```
