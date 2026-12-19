@@ -1,6 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { DEFAULT_FAULTS, NO_FAULTS } from "../../sim/faults";
 import { DEFAULT_RUN, runSim, type PlantedBug } from "../../sim/run";
+
+// Each test simulates one or many whole weeks: 5-45 s alone, longer beside the rest of the suite.
+vi.setConfig({ testTimeout: 240_000 });
 
 describe("runSim", () => {
   it("seed 1 without faults: no violations, and every distinct upload ends ready", async () => {
