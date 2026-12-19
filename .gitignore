@@ -6,3 +6,7 @@ dist
 spike/audio/
 spike/.token
 .whisper.json
+.claude/
+.env
+.env.*
+!.env.example
